@@ -2678,7 +2678,7 @@ class _AboutState extends State<_About> {
                     style: linkStyle,
                   ).marginSymmetric(vertical: 4.0)),
               Container(
-                decoration: const BoxDecoration(color: Color(0xFF2c8cff)),
+                decoration: const BoxDecoration(color: MyTheme.brandBlack),
                 padding:
                     const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
                 child: SelectionArea(
@@ -2692,6 +2692,15 @@ class _AboutState extends State<_About> {
                             'Copyright © ${DateTime.now().toString().substring(0, 4)} Purslane Tech Pte. Ltd.\n$license',
                             style: const TextStyle(color: Colors.white),
                           ),
+                          // Kept untranslated on purpose: translate() would
+                          // rewrite "RustDesk" to the app name.
+                          const Text(
+                            'PC Always is based on RustDesk (https://github.com/rustdesk/rustdesk), '
+                            'Copyright © Purslane Tech Pte. Ltd., and is free software '
+                            'licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). '
+                            'Source code: https://github.com/flipscriptz-commits/pc-always',
+                            style: TextStyle(color: Colors.white),
+                          ).marginOnly(top: 8, bottom: 8),
                           Text(
                             translate('Slogan_tip'),
                             style: TextStyle(

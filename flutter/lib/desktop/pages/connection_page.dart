@@ -189,7 +189,11 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
 
 /// Connection page for connecting to a remote peer.
 class ConnectionPage extends StatefulWidget {
-  const ConnectionPage({Key? key}) : super(key: key);
+  const ConnectionPage({Key? key, this.belowConnect}) : super(key: key);
+
+  /// When set, the simplified PC Always home layout is used and this widget is
+  /// shown under the connect card. When null, the original layout is used.
+  final Widget? belowConnect;
 
   @override
   State<ConnectionPage> createState() => _ConnectionPageState();
@@ -215,6 +219,9 @@ class _ConnectionPageState extends State<ConnectionPage>
   Iterable<Peer> _autocompleteOpts = [];
 
   final _menuOpen = false.obs;
+
+  /// PC Always layout: false = Home, true = recent & saved PCs.
+  final RxBool _showPeers = false.obs;
 
   @override
   void initState() {
@@ -304,6 +311,9 @@ class _ConnectionPageState extends State<ConnectionPage>
   @override
   Widget build(BuildContext context) {
     final isOutgoingOnly = bind.isOutgoingOnly();
+    if (widget.belowConnect != null) {
+      return _buildPcAlwaysLayout(context, isOutgoingOnly);
+    }
     return Column(
       children: [
         Expanded(
@@ -389,7 +399,35 @@ class _ConnectionPageState extends State<ConnectionPage>
             Row(
               children: [
                 Expanded(
-                    child: RawAutocomplete<Peer>(
+                    child: _buildIdAutocomplete(context)),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 13.0),
+              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                SizedBox(
+                  height: 28.0,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      onConnect();
+                    },
+                    child: Text(translate("Connect")),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _buildMoreMenuButton(context),
+              ]),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Container(
+        constraints: const BoxConstraints(maxWidth: 600), child: w);
+  }
+
+  Widget _buildIdAutocomplete(BuildContext context) {
+    return RawAutocomplete<Peer>(
                   optionsBuilder: (TextEditingValue textEditingValue) {
                     if (textEditingValue.text == '') {
                       _autocompleteOpts = const Iterable<Peer>.empty();
@@ -545,25 +583,13 @@ class _ConnectionPageState extends State<ConnectionPage>
                               ))),
                     );
                   },
-                )),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 13.0),
-              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                SizedBox(
-                  height: 28.0,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      onConnect();
-                    },
-                    child: Text(translate("Connect")),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  height: 28.0,
-                  width: 28.0,
+                );
+  }
+
+  Widget _buildMoreMenuButton(BuildContext context, {double size = 28.0}) {
+    return Container(
+                  height: size,
+                  width: size,
                   decoration: BoxDecoration(
                     border: Border.all(color: Theme.of(context).dividerColor),
                     borderRadius: BorderRadius.circular(8),
@@ -651,14 +677,140 @@ class _ConnectionPageState extends State<ConnectionPage>
                       },
                     ),
                   ),
-                ),
-              ]),
-            ),
-          ],
+                );
+  }
+
+  Widget _buildPcAlwaysLayout(BuildContext context, bool isOutgoingOnly) {
+    final home = SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildConnectCard(context),
+              widget.belowConnect!,
+            ],
+          ),
         ),
       ),
     );
-    return Container(
-        constraints: const BoxConstraints(maxWidth: 600), child: w);
+    return Column(
+      children: [
+        _buildViewSwitcher(context),
+        const Divider(height: 1),
+        Expanded(
+          child: Obx(() => IndexedStack(
+                index: _showPeers.value ? 1 : 0,
+                children: [
+                  home,
+                  PeerTabPage().paddingOnly(left: 12.0, top: 8),
+                ],
+              )),
+        ),
+        if (!isOutgoingOnly) const Divider(height: 1),
+        if (!isOutgoingOnly) OnlineStatusWidget(),
+      ],
+    );
+  }
+
+  Widget _buildViewSwitcher(BuildContext context) {
+    final textColor = Theme.of(context).textTheme.titleLarge?.color;
+    Widget item(String label, IconData icon, bool peers) => Obx(() {
+          final selected = _showPeers.value == peers;
+          final color = selected ? MyTheme.brandBlack : textColor;
+          return InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => _showPeers.value = peers,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: selected ? MyTheme.accent : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 16, color: color),
+                  const SizedBox(width: 6),
+                  Text(label,
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.normal,
+                          color: color)),
+                ],
+              ),
+            ),
+          );
+        });
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Row(
+        children: [
+          item('Home', Icons.home_outlined, false),
+          const SizedBox(width: 6),
+          item('Recent & saved PCs', Icons.history, true),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConnectCard(BuildContext context) {
+    final textColor = Theme.of(context).textTheme.titleLarge?.color;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Connect to another PC',
+            style: TextStyle(
+                fontSize: 22, fontWeight: FontWeight.w700, color: textColor)),
+        const SizedBox(height: 4),
+        Text(
+            'Type the ID shown on the PC you want to reach, then press the yellow button.',
+            style: TextStyle(fontSize: 13, color: textColor?.withOpacity(0.6))),
+        const SizedBox(height: 16),
+        Text('ID of the PC to connect to',
+            style: TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w600, color: textColor)),
+        const SizedBox(height: 6),
+        _buildIdAutocomplete(context),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 54,
+                child: ElevatedButton(
+                  onPressed: () => onConnect(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: MyTheme.accent,
+                    foregroundColor: MyTheme.brandBlack,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                    textStyle: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w700),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.arrow_forward_rounded),
+                      SizedBox(width: 8),
+                      Text('Connect to my PC'),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'More ways to connect',
+              child: _buildMoreMenuButton(context, size: 54),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }
