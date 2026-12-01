@@ -23,7 +23,12 @@ env:
   RUST_VERSION: "1.75"
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
+  # Same vcpkg commit as RustDesk's official flutter-build.yml (and the vcpkg.json baseline).
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  # Same CMake as the official workflow uses with VCPKG_FORCE_SYSTEM_BINARIES; Ninja is the
+  # version this vcpkg commit asks for. Both come from PyPI, not github.com.
+  VCPKG_CMAKE_VERSION: "4.3.0"
+  NINJA_VERSION: "1.13.2"
   VERSION: "1.5.3"
 
 jobs:
@@ -45,6 +50,9 @@ jobs:
     name: Windows x64 installer
     needs: [generate-bridge, build-topmost-window]
     runs-on: windows-2022
+    env:
+      # vcpkg uses the CMake and Ninja installed below instead of downloading its own.
+      VCPKG_FORCE_SYSTEM_BINARIES: "1"
     steps:
       - name: Export GitHub Actions cache environment variables
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -79,7 +87,14 @@ jobs:
         run: |
           flutter doctor -v
           flutter precache --windows
-          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          function Get-WithRetry($Uri, $OutFile) {
+            for ($i = 1; $i -le 5; $i++) {
+              try { Invoke-WebRequest -Uri $Uri -OutFile $OutFile; return }
+              catch { Write-Host "Download failed (attempt $i): $_"; Start-Sleep -Seconds (15 * $i) }
+            }
+            throw "Download failed after 5 attempts: $Uri"
+          }
+          Get-WithRetry https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip windows-x64-release.zip
           if ((Get-FileHash windows-x64-release.zip -Algorithm SHA256).Hash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'windows-x64-release.zip: SHA-256 mismatch' }
           Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
           mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
@@ -101,6 +116,28 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-pc-windows-msvc
           components: "rustfmt"
+
+      - name: Install CMake and Ninja
+        shell: bash
+        run: |
+          tools="$(cygpath -m "$RUNNER_TEMP")/build-tools"
+          python -m venv "$tools"
+          for i in 1 2 3; do
+            "$tools/Scripts/python.exe" -m pip install --retries 5 --timeout 60 \
+              "cmake==${VCPKG_CMAKE_VERSION}" "ninja==${NINJA_VERSION}" && break
+            if [ "$i" = 3 ]; then exit 1; fi
+            echo "pip install failed (attempt $i), retrying"; sleep $((20 * i))
+          done
+          echo "$tools/Scripts" >> "$GITHUB_PATH"
+          "$tools/Scripts/cmake.exe" --version
+          "$tools/Scripts/ninja.exe" --version
+
+      - name: Check CMake and Ninja are the ones vcpkg will use
+        shell: bash
+        run: |
+          which cmake ninja
+          cmake --version | head -1 | grep -F "$VCPKG_CMAKE_VERSION"
+          ninja --version | grep -F "$NINJA_VERSION"
 
       # Same settings as RustDesk's official release builds (doNotCache: true).
       - name: Setup vcpkg
@@ -124,13 +161,23 @@ jobs:
             git clone https://github.com/microsoft/vcpkg "$dir" && break
             echo "clone failed (attempt $i), retrying"; sleep 20
           done
+          test -d "$dir/.git"
           git -C "$dir" checkout --force "$VCPKG_COMMIT_ID"
           for i in 1 2 3; do
             "$dir/bootstrap-vcpkg.bat" -disableMetrics && break
-            echo "bootstrap failed (attempt $i), retrying"; sleep 20
+            echo "bootstrap failed (attempt $i), retrying"; sleep $((20 * i))
           done
           test -f "$dir/vcpkg.exe"
           echo "VCPKG_ROOT=$dir" >> "$GITHUB_ENV"
+
+      # Stops the build if vcpkg is not at the pinned commit, whichever setup step ran.
+      - name: Verify vcpkg commit
+        shell: bash
+        run: |
+          head="$(git -C "$VCPKG_ROOT" rev-parse HEAD)"
+          echo "vcpkg at $head (VCPKG_ROOT=$VCPKG_ROOT)"
+          test "$head" = "$VCPKG_COMMIT_ID"
+          grep -q "\"$VCPKG_COMMIT_ID\"" vcpkg.json
 
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
@@ -144,12 +191,20 @@ jobs:
           VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
         shell: bash
         run: |
-          if ! $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"; then
-            find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
-              echo "$_1:"; echo "======"; cat "$_1"; echo "======"; echo ""
-            done
-            exit 1
-          fi
+          # Packages finished in a failed attempt are kept, so a retry only redoes what failed.
+          for i in 1 2 3; do
+            if $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"; then
+              exit 0
+            fi
+            echo "vcpkg install failed (attempt $i)"
+            if [ "$i" = 3 ]; then
+              find "${VCPKG_ROOT}/" -name "*.log" | while read -r _1; do
+                echo "$_1:"; echo "======"; cat "$_1"; echo "======"; echo ""
+              done
+              exit 1
+            fi
+            sleep $((30 * i))
+          done
 
       - name: Save vcpkg binary cache
         if: ${{ github.ref == 'refs/heads/master' }}
@@ -162,7 +217,14 @@ jobs:
           python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
           mv ./flutter/build/windows/x64/runner/Release ./rustdesk
 
-          Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+          function Get-WithRetry($Uri, $OutFile) {
+            for ($i = 1; $i -le 5; $i++) {
+              try { Invoke-WebRequest -Uri $Uri -OutFile $OutFile; return }
+              catch { Write-Host "Download failed (attempt $i): $_"; Start-Sleep -Seconds (15 * $i) }
+            }
+            throw "Download failed after 5 attempts: $Uri"
+          }
+          Get-WithRetry https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip usbmmidd_v2.zip
           if ((Get-FileHash usbmmidd_v2.zip -Algorithm SHA256).Hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw 'usbmmidd_v2.zip: SHA-256 mismatch' }
           Expand-Archive usbmmidd_v2.zip -DestinationPath .
           Remove-Item -Path usbmmidd_v2\Win32 -Recurse
@@ -170,8 +232,8 @@ jobs:
           mv -Force .\usbmmidd_v2 ./rustdesk
 
           try {
-            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip -OutFile rustdesk_printer_driver_v4-1.4.zip
-            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip -OutFile printer_driver_adapter.zip
+            Get-WithRetry https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip rustdesk_printer_driver_v4-1.4.zip
+            Get-WithRetry https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip printer_driver_adapter.zip
             $checksum_driver = 'c4cf4d3b48c4d9079b243edc43bb1db03b076282bc259c9f49883e9db20fa8b5'
             $checksum_adapter = 'e90e5d52c8807b4c6293c78a52479338715e0bf396b1b34802777b8c452e6781'
             $sum_driver = (Get-FileHash -Path rustdesk_printer_driver_v4-1.4.zip -Algorithm SHA256).Hash
