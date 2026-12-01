@@ -274,13 +274,17 @@ def gen_pre_vars(args, dist_dir):
     )
 
 
-def replace_app_name_in_langs(app_name):
+def replace_app_name_in_langs(app_name, shortcut_name=None):
+    # Shortcut file names must match the ones the app itself creates and deletes
+    # ("<app name>.lnk", "<app name> Tray.lnk"), so they keep the internal name.
+    shortcut_ids = ('Id="SC_Client"', 'Id="SC_Client_Tray"', 'Id="SC_Uninstall"')
     langs_dir = Path(sys.argv[0]).parent.joinpath("Package/Language")
     for file_path in langs_dir.glob("*.wxl"):
         with open(file_path, "r", encoding="utf-8") as f:
             lines = f.readlines()
         for i, line in enumerate(lines):
-            lines[i] = line.replace("RustDesk", app_name)
+            name = shortcut_name if shortcut_name and any(s in line for s in shortcut_ids) else app_name
+            lines[i] = line.replace("RustDesk", name)
         with open(file_path, "w", encoding="utf-8") as f:
             f.writelines(lines)
 
@@ -572,4 +576,4 @@ if __name__ == "__main__":
     if not gen_custom_dialog_bitmaps():
         sys.exit(-1)
 
-    replace_app_name_in_langs(args.display_name or args.app_name)
+    replace_app_name_in_langs(args.display_name or args.app_name, args.app_name)
