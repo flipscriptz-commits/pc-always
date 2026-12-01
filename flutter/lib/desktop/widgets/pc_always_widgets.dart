@@ -1,0 +1,994 @@
+// PC Always home screen building blocks (logo, Wi-Fi mark, tapered line,
+// connect button, settings menu, share dialog, status corner, ambient glow).
+// Visual only: connection, server and service logic stay in the existing code.
+
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_hbb/common.dart' hide Dialog;
+import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/models/server_model.dart';
+import 'package:flutter_hbb/models/state_model.dart';
+import 'package:flutter_hbb/utils/multi_window_manager.dart';
+import 'package:get/get.dart';
+
+class PcColors {
+  static const bg = Color(0xFF0A0A0A);
+  static const input = Color(0xFF111111);
+  static const edge = Color(0xFF262626);
+  static const border = Color(0xFF2A2A2A);
+  static const yellow = Color(0xFFFFD500);
+  static const text = Color(0xFFE0E0E0);
+  static const muted = Color(0xFF9A9A9A);
+  static const grey = Color(0xFF8E8E8E);
+  static const green = Color(0xFF22C55E);
+  static const ink = Color(0xFF0B0B0C);
+}
+
+const kPcUiFont = 'Inter';
+const kPcBrandFont = 'Poppins';
+const kPcCodeFont = 'JetBrainsMono';
+
+bool _reduceMotion(BuildContext context) =>
+    MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
+double _easeInOut(double t) => Curves.easeInOut.transform(t.clamp(0.0, 1.0));
+
+// ---------------------------------------------------------------------------
+// Tapered yellow line (thick middle, pointed ends), optional glow and shimmer.
+
+class _TaperPainter extends CustomPainter {
+  _TaperPainter({required this.opacity, required this.glow, this.shimmer});
+
+  final double opacity;
+  final double glow;
+  final double? shimmer;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    if (w <= 0 || h <= 0) return;
+    final path = Path()
+      ..moveTo(0, h / 2)
+      ..lineTo(w / 2, 0)
+      ..lineTo(w, h / 2)
+      ..lineTo(w / 2, h)
+      ..close();
+    if (glow > 0) {
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = PcColors.yellow.withOpacity(.75 * glow)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = PcColors.yellow.withOpacity(.35 * glow)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+    }
+    canvas.drawPath(path, Paint()..color = PcColors.yellow.withOpacity(opacity));
+    final s = shimmer;
+    if (s != null) {
+      final bw = w * .35;
+      final rect = Rect.fromLTWH((-1.1 + 4.1 * s) * bw, 0, bw, h);
+      canvas.save();
+      canvas.clipPath(path);
+      canvas.drawRect(
+          rect,
+          Paint()
+            ..shader = const LinearGradient(colors: [
+              Color(0x00FFFFFF),
+              Color(0xD9FFFFFF),
+              Color(0x00FFFFFF)
+            ]).createShader(rect));
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TaperPainter old) =>
+      old.opacity != opacity || old.glow != glow || old.shimmer != shimmer;
+}
+
+class PcTaperedLine extends StatefulWidget {
+  const PcTaperedLine(
+      {Key? key, this.focused = true, this.shimmer = false, this.height = 3})
+      : super(key: key);
+
+  /// Focused: full brightness with a soft glow. Otherwise dimmed.
+  final bool focused;
+
+  /// Slow light sweep every 5 s while not focused.
+  final bool shimmer;
+  final double height;
+
+  @override
+  State<PcTaperedLine> createState() => _PcTaperedLineState();
+}
+
+class _PcTaperedLineState extends State<PcTaperedLine>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _sweep =
+      AnimationController(vsync: this, duration: const Duration(seconds: 5));
+
+  @override
+  void dispose() {
+    _sweep.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final run = widget.shimmer && !widget.focused && !_reduceMotion(context);
+    if (run && !_sweep.isAnimating) {
+      _sweep.repeat();
+    } else if (!run && _sweep.isAnimating) {
+      _sweep.stop();
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: widget.focused ? 1.0 : 0.0),
+      duration: const Duration(milliseconds: 200),
+      builder: (context, f, _) => AnimatedBuilder(
+        animation: _sweep,
+        builder: (context, _) {
+          final v = _sweep.value;
+          final shimmer = run && v < .32 ? _easeInOut(v / .32) : null;
+          return SizedBox(
+            height: widget.height,
+            width: double.infinity,
+            child: CustomPaint(
+              painter: _TaperPainter(
+                  opacity: .55 + .45 * f, glow: f, shimmer: shimmer),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Wi-Fi mark: dot + three arcs tilted 35 deg right, yellow -> white, beaming.
+
+class _WifiMarkPainter extends CustomPainter {
+  _WifiMarkPainter(this.seconds);
+
+  /// Seconds into the 3.5 s beaming cycle, or null for the resting state.
+  final double? seconds;
+
+  static const center = Offset(9, 33);
+  static const radii = [11.0, 19.5, 28.0];
+  static const colors = [Color(0xFFFFD500), Color(0xFFFFEA80), Color(0xFFFFFFFF)];
+  static const glows = [Color(0xD9FFD500), Color(0xBFFFEA80), Color(0xB3FFFFFF)];
+  static const base = [1.0, .92, .88];
+
+  double _beam(int part) {
+    final t = seconds;
+    if (t == null) return 0;
+    final local = (((t - .35 * part) % 3.5) + 3.5) % 3.5 / 3.5;
+    if (local < .14) return _easeInOut(local / .14);
+    if (local < .36) return 1 - _easeInOut((local - .14) / .22);
+    return 0;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const dir = (-90 + 35) * math.pi / 180;
+    const half = math.pi / 4;
+    for (var i = 0; i < 3; i++) {
+      final rect = Rect.fromCircle(center: center, radius: radii[i]);
+      final b = _beam(i + 1);
+      if (b > 0) {
+        canvas.drawArc(
+            rect,
+            dir - half,
+            2 * half,
+            false,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 4
+              ..strokeCap = StrokeCap.round
+              ..color = glows[i].withOpacity(glows[i].opacity * b)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2));
+      }
+      canvas.drawArc(
+          rect,
+          dir - half,
+          2 * half,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4
+            ..strokeCap = StrokeCap.round
+            ..color = colors[i].withOpacity(base[i] + (1 - base[i]) * b));
+    }
+    final d = _beam(0);
+    if (d > 0) {
+      canvas.drawCircle(
+          center,
+          3.9,
+          Paint()
+            ..color = PcColors.yellow.withOpacity(.9 * d)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
+    }
+    canvas.drawCircle(center, 3.9, Paint()..color = PcColors.yellow);
+  }
+
+  @override
+  bool shouldRepaint(_WifiMarkPainter old) => old.seconds != seconds;
+}
+
+class PcWifiMark extends StatefulWidget {
+  const PcWifiMark({Key? key}) : super(key: key);
+
+  /// Paint origin of the dot inside the mark's 44 x 40 box.
+  static const dotOffset = _WifiMarkPainter.center;
+
+  @override
+  State<PcWifiMark> createState() => _PcWifiMarkState();
+}
+
+class _PcWifiMarkState extends State<PcWifiMark>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 3500))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = _reduceMotion(context);
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) => CustomPaint(
+          size: const Size(44, 40),
+          painter: _WifiMarkPainter(still ? null : _c.value * 3.5),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Logo: "PC" (gradient) + Wi-Fi mark + "ALWAYS" with the accent line.
+
+class PcAlwaysLogo extends StatelessWidget {
+  const PcAlwaysLogo({Key? key}) : super(key: key);
+
+  static const _pcStyle = TextStyle(
+    fontFamily: kPcBrandFont,
+    fontSize: 70,
+    fontWeight: FontWeight.w800,
+    fontStyle: FontStyle.italic,
+    letterSpacing: -0.7,
+    height: 1.0,
+    color: Colors.white,
+  );
+  static const _alwaysSize = 26.0;
+  static const _alwaysStyle = TextStyle(
+    fontFamily: kPcUiFont,
+    fontSize: _alwaysSize,
+    fontWeight: FontWeight.w600,
+    letterSpacing: _alwaysSize * .32,
+    height: 1.0,
+    color: Colors.white,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final tp = TextPainter(
+        text: const TextSpan(text: 'PC', style: _pcStyle),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    final pcAdvance = tp.width;
+    final baseline = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    const italicPad = 70 * .06; // keeps the italic overhang inside the gradient
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: (rect) => const LinearGradient(
+                colors: [
+                  PcColors.yellow,
+                  PcColors.yellow,
+                  Color(0xFFFFF3B0),
+                  Colors.white
+                ],
+                stops: [0, .62, .82, 1],
+              ).createShader(rect),
+              child: const Padding(
+                padding: EdgeInsets.only(right: italicPad),
+                child: Text('PC', style: _pcStyle),
+              ),
+            ),
+            const SizedBox(width: 7 - italicPad),
+            IntrinsicWidth(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: const [
+                  Text('ALWAYS', style: _alwaysStyle),
+                  SizedBox(height: 9),
+                  Padding(
+                    padding: EdgeInsets.only(right: _alwaysSize * .32),
+                    child: PcTaperedLine(focused: true),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        // Up and to the right of the C's top-right tip, as in the mock-up.
+        Positioned(
+          left: pcAdvance + 17 - PcWifiMark.dotOffset.dx,
+          top: baseline - 31 - PcWifiMark.dotOffset.dy,
+          child: const PcWifiMark(),
+        ),
+      ],
+    );
+  }
+}
+
+class PcSlogan extends StatelessWidget {
+  const PcSlogan({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return const Text.rich(
+      TextSpan(children: [
+        TextSpan(text: 'One click.', style: TextStyle(color: PcColors.yellow)),
+        TextSpan(text: ' '),
+        TextSpan(
+            text: 'You’re home.', style: TextStyle(color: Colors.white)),
+      ]),
+      style: TextStyle(
+        fontFamily: kPcBrandFont,
+        fontSize: 15.5,
+        fontWeight: FontWeight.w600,
+        fontStyle: FontStyle.italic,
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Connect button with a Wi-Fi icon whose arcs ripple on hover.
+
+class _SignalIconPainter extends CustomPainter {
+  _SignalIconPainter(this.t);
+
+  /// 0..1 through the 1.4 s hover ripple, or null when not hovered.
+  final double? t;
+
+  // Drawn in the mock-up's 24-unit icon space, cropped to x 2.8..21.2, y 5.8..20.2.
+  static const _c = Offset(12, 18.36);
+
+  double _arcIn(double local) {
+    if (local < .35) return local / .35;
+    if (local < .80) return 1;
+    return 1 - (local - .80) / .20;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 18.4, size.height / 14.4);
+    canvas.translate(-2.8, -5.8);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round;
+    const arcs = [
+      [6.2, 0.0], // inner arc radius, ripple delay (s)
+      [11.0, .18],
+    ];
+    for (final a in arcs) {
+      final r = a[0];
+      var opacity = 1.0, scale = 1.0;
+      final v = t;
+      if (v != null) {
+        final local = (((v * 1.4 - a[1]) % 1.4) + 1.4) % 1.4 / 1.4;
+        final k = _arcIn(local);
+        opacity = .15 + .85 * k;
+        scale = local < .35 ? .7 + .3 * (local / .35) : (local > .8 ? 1 + .04 * ((local - .8) / .2) : 1);
+      }
+      paint.color = PcColors.ink.withOpacity(opacity);
+      final rect = Rect.fromCircle(center: _c, radius: r * scale);
+      canvas.drawArc(rect, -3 * math.pi / 4, math.pi / 2, false, paint);
+    }
+    canvas.drawCircle(const Offset(12, 18), 1.7, Paint()..color = PcColors.ink);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SignalIconPainter old) => old.t != t;
+}
+
+class PcConnectButton extends StatefulWidget {
+  const PcConnectButton({Key? key, required this.onPressed}) : super(key: key);
+  final VoidCallback onPressed;
+
+  @override
+  State<PcConnectButton> createState() => _PcConnectButtonState();
+}
+
+class _PcConnectButtonState extends State<PcConnectButton>
+    with SingleTickerProviderStateMixin {
+  bool _hover = false;
+  late final AnimationController _ripple = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1400));
+
+  @override
+  void dispose() {
+    _ripple.dispose();
+    super.dispose();
+  }
+
+  void _setHover(bool h) {
+    setState(() => _hover = h);
+    if (h && !_reduceMotion(context)) {
+      _ripple.repeat();
+    } else {
+      _ripple.stop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      height: 58,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: _hover
+            ? const [
+                BoxShadow(color: Color(0x1FFFD500), spreadRadius: 4),
+                BoxShadow(
+                    color: Color(0x61FFD500),
+                    blurRadius: 30,
+                    offset: Offset(0, 8)),
+              ]
+            : const [],
+      ),
+      child: ElevatedButton(
+        onPressed: widget.onPressed,
+        onHover: _setHover,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: PcColors.yellow,
+          foregroundColor: PcColors.ink,
+          elevation: 0,
+          minimumSize: const Size.fromHeight(58),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          textStyle: const TextStyle(
+              fontFamily: kPcUiFont, fontSize: 18, fontWeight: FontWeight.w800),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedBuilder(
+              animation: _ripple,
+              builder: (context, _) => CustomPaint(
+                size: const Size(24, 19),
+                painter: _SignalIconPainter(_hover ? _ripple.value : null),
+              ),
+            ),
+            const SizedBox(width: 13),
+            Text(translate('Connect')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Small icon that turns yellow on hover.
+
+class PcHoverIcon extends StatefulWidget {
+  const PcHoverIcon(
+      {Key? key,
+      required this.icon,
+      this.size = 20,
+      this.color = PcColors.grey,
+      this.active = false})
+      : super(key: key);
+  final IconData icon;
+  final double size;
+  final Color color;
+  final bool active;
+
+  @override
+  State<PcHoverIcon> createState() => _PcHoverIconState();
+}
+
+class _PcHoverIconState extends State<PcHoverIcon> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Icon(widget.icon,
+          size: widget.size,
+          color: _hover || widget.active ? PcColors.yellow : widget.color),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings gear with its menu.
+
+class _PcMenuRow extends StatefulWidget {
+  const _PcMenuRow({required this.icon, required this.label});
+  final IconData icon;
+  final String label;
+
+  @override
+  State<_PcMenuRow> createState() => _PcMenuRowState();
+}
+
+class _PcMenuRowState extends State<_PcMenuRow> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _hover ? PcColors.yellow : PcColors.text;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Row(children: [
+        Icon(widget.icon, size: 16, color: color),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(widget.label,
+              style: TextStyle(
+                  fontFamily: kPcUiFont,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  color: color)),
+        ),
+      ]),
+    );
+  }
+}
+
+class PcGearButton extends StatefulWidget {
+  const PcGearButton(
+      {Key? key,
+      required this.onSettings,
+      required this.onRecent,
+      required this.onShare})
+      : super(key: key);
+  final VoidCallback onSettings;
+  final VoidCallback onRecent;
+  final VoidCallback onShare;
+
+  @override
+  State<PcGearButton> createState() => _PcGearButtonState();
+}
+
+class _PcGearButtonState extends State<PcGearButton> {
+  bool _open = false;
+
+  Future<void> _showMenu(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox;
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox;
+    final rect = Rect.fromPoints(
+      box.localToGlobal(Offset(0, box.size.height + 6), ancestor: overlay),
+      box.localToGlobal(box.size.bottomRight(const Offset(0, 6)),
+          ancestor: overlay),
+    );
+    setState(() => _open = true);
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
+      color: PcColors.bg,
+      elevation: 12,
+      constraints: const BoxConstraints(minWidth: 290),
+      shape: RoundedRectangleBorder(
+          side: const BorderSide(color: PcColors.edge),
+          borderRadius: BorderRadius.circular(12)),
+      items: [
+        PopupMenuItem(
+            value: 'settings',
+            height: 40,
+            child: _PcMenuRow(
+                icon: Icons.settings_outlined, label: translate('Settings'))),
+        const PopupMenuItem(
+            value: 'recent',
+            height: 40,
+            child: _PcMenuRow(icon: Icons.history, label: 'Recent & saved PCs')),
+        const PopupMenuDivider(height: 9),
+        const PopupMenuItem(
+          enabled: false,
+          height: 22,
+          child: Text('Need help?',
+              style: TextStyle(
+                  fontFamily: kPcUiFont, fontSize: 12, color: PcColors.muted)),
+        ),
+        const PopupMenuItem(
+            value: 'share',
+            height: 40,
+            child: _PcMenuRow(
+                icon: Icons.share_outlined,
+                label: 'Share this PC with someone you trust')),
+      ],
+    );
+    if (!mounted) return;
+    setState(() => _open = false);
+    switch (choice) {
+      case 'settings':
+        widget.onSettings();
+        break;
+      case 'recent':
+        widget.onRecent();
+        break;
+      case 'share':
+        widget.onShare();
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Builder(
+      builder: (context) => Tooltip(
+        message: translate('Settings'),
+        child: GestureDetector(
+          onTap: () => _showMenu(context),
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Center(
+              child: PcHoverIcon(
+                  icon: Icons.settings_outlined, size: 24, active: _open),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// "Share this PC" dialog: this PC's ID and one-time password.
+
+Future<void> showPcShareDialog(BuildContext context) {
+  return showDialog(
+    context: context,
+    barrierColor: Colors.black.withOpacity(.85),
+    builder: (context) => const _PcShareDialog(),
+  );
+}
+
+class _PcShareDialog extends StatelessWidget {
+  const _PcShareDialog();
+
+  Widget _field(String label, String value, List<Widget> actions) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
+      decoration: BoxDecoration(
+          color: PcColors.input, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label.toUpperCase(),
+              style: const TextStyle(
+                  fontFamily: kPcUiFont,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: .9,
+                  color: PcColors.muted)),
+          const SizedBox(height: 2),
+          Row(children: [
+            Expanded(
+              child: SelectableText(value,
+                  style: const TextStyle(
+                      fontFamily: kPcUiFont,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: .9,
+                      color: Colors.white)),
+            ),
+            ...actions,
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _action(IconData icon, String tip, VoidCallback onTap) {
+    return Tooltip(
+      message: tip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+            width: 32,
+            height: 32,
+            child: Center(child: PcHoverIcon(icon: icon, size: 16))),
+      ),
+    );
+  }
+
+  void _copy(String text) {
+    Clipboard.setData(ClipboardData(text: text.replaceAll(' ', '')));
+    showToast(translate('Copied'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final model = gFFI.serverModel;
+    return Dialog(
+      backgroundColor: PcColors.bg,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+          side: const BorderSide(color: PcColors.edge),
+          borderRadius: BorderRadius.circular(16)),
+      child: SizedBox(
+        width: 380,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+          child: AnimatedBuilder(
+            animation: Listenable.merge(
+                [model, model.serverId, model.serverPasswd]),
+            builder: (context, _) {
+              final showOneTime = model.approveMode != 'click' &&
+                  model.verificationMethod != kUsePermanentPassword;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Share this PC',
+                      style: TextStyle(
+                          fontFamily: kPcUiFont,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white)),
+                  const SizedBox(height: 4),
+                  const Text(
+                      'Give someone these two so they can connect to this PC.',
+                      style: TextStyle(
+                          fontFamily: kPcUiFont,
+                          fontSize: 13,
+                          color: PcColors.muted)),
+                  const SizedBox(height: 20),
+                  _field('Your ID', model.serverId.text, [
+                    _action(Icons.copy_rounded, translate('Copy'),
+                        () => _copy(model.serverId.text)),
+                  ]),
+                  _field('One-time password',
+                      showOneTime ? model.serverPasswd.text : '-', [
+                    if (showOneTime)
+                      _action(Icons.copy_rounded, translate('Copy'),
+                          () => _copy(model.serverPasswd.text)),
+                    if (showOneTime)
+                      _action(Icons.refresh_rounded,
+                          translate('Refresh Password'),
+                          () => bind.mainUpdateTemporaryPassword()),
+                  ]),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 44,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: PcColors.bg,
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: PcColors.edge),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                        textStyle: const TextStyle(
+                            fontFamily: kPcUiFont,
+                            fontWeight: FontWeight.w600),
+                      ).copyWith(
+                        foregroundColor: MaterialStateProperty.resolveWith(
+                            (s) => s.contains(MaterialState.hovered)
+                                ? PcColors.yellow
+                                : Colors.white),
+                        side: MaterialStateProperty.resolveWith((s) =>
+                            BorderSide(
+                                color: s.contains(MaterialState.hovered)
+                                    ? PcColors.yellow
+                                    : PcColors.edge)),
+                      ),
+                      child: const Text('Done'),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bottom-left status: dot + Ready, padlock + Encrypted / Encrypted connection.
+
+class PcStatusCorner extends StatefulWidget {
+  const PcStatusCorner({Key? key}) : super(key: key);
+
+  @override
+  State<PcStatusCorner> createState() => _PcStatusCornerState();
+}
+
+class _PcStatusCornerState extends State<PcStatusCorner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 900));
+  bool _sessionWindowOpen = false;
+  bool _wasActive = false;
+
+  @override
+  void initState() {
+    super.initState();
+    rustDeskWinManager.registerActiveWindowListener(_onWindowsChanged);
+    _onWindowsChanged();
+  }
+
+  @override
+  void dispose() {
+    rustDeskWinManager.unregisterActiveWindowListener(_onWindowsChanged);
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  // Outgoing sessions (remote desktop, file transfer, ...) open in their own windows.
+  Future<void> _onWindowsChanged() async {
+    final open =
+        rustDeskWinManager.getActiveWindows().any((id) => id != kMainWindowId);
+    if (mounted && open != _sessionWindowOpen) {
+      setState(() => _sessionWindowOpen = open);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const textStyle =
+        TextStyle(fontFamily: kPcUiFont, fontSize: 14, color: PcColors.grey);
+    return Obx(() {
+      final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
+          Get.find<RxBool>(tag: 'stop-service').value;
+      final status = stateGlobal.svcStatus.value;
+      final incoming = stateGlobal.videoConnCount.value > 0;
+      final active = !stopped && (incoming || _sessionWindowOpen);
+      if (active && !_wasActive && !_reduceMotion(context)) {
+        // Start the one-off pulse after this frame; starting it during build is not allowed.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _pulse.forward(from: 0);
+        });
+      }
+      _wasActive = active;
+
+      final Color dot;
+      final String label;
+      if (stopped) {
+        dot = kColorWarn;
+        label = translate('Service is not running');
+      } else if (status == SvcStatus.connecting) {
+        dot = kColorWarn;
+        label = translate('connecting_status');
+      } else if (status == SvcStatus.ready) {
+        dot = PcColors.green;
+        label = translate('Ready');
+      } else {
+        dot = const Color(0xFFE04F5F);
+        label = translate('not_ready_status');
+      }
+
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 9.5,
+            height: 9.5,
+            decoration: BoxDecoration(
+              color: dot,
+              shape: BoxShape.circle,
+              boxShadow: [BoxShadow(color: dot.withOpacity(.7), blurRadius: 8)],
+            ),
+          ),
+          const SizedBox(width: 7),
+          Text(label, style: textStyle),
+          if (stopped) ...[
+            const SizedBox(width: 10),
+            InkWell(
+              onTap: () => start_service(true),
+              child: Text(translate('Start service'),
+                  style: textStyle.copyWith(
+                      color: PcColors.yellow,
+                      decoration: TextDecoration.underline)),
+            ),
+          ],
+          const SizedBox(width: 16),
+          AnimatedBuilder(
+            animation: _pulse,
+            builder: (context, child) {
+              final v = _pulse.value;
+              final scale = _pulse.isAnimating
+                  ? (v < .35 ? 1 + .28 * (v / .35) : 1.28 - .28 * ((v - .35) / .65))
+                  : 1.0;
+              return Transform.scale(scale: scale, child: child);
+            },
+            child: TweenAnimationBuilder<Color?>(
+              tween: ColorTween(end: active ? PcColors.yellow : PcColors.grey),
+              duration: const Duration(milliseconds: 300),
+              builder: (context, color, _) => Icon(
+                Icons.lock_outline_rounded,
+                size: 14,
+                color: color,
+                shadows: active
+                    ? [
+                        Shadow(
+                            color: PcColors.yellow.withOpacity(.65),
+                            blurRadius: 8)
+                      ]
+                    : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(active ? 'Encrypted connection' : 'Encrypted', style: textStyle),
+        ],
+      );
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Very subtle ambient glow (about 6% at its centre), blurred, behind everything.
+
+class PcAmbientGlow extends StatelessWidget {
+  const PcAmbientGlow({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ImageFiltered(
+        imageFilter: ui.ImageFilter.blur(sigmaX: 36, sigmaY: 36),
+        child: Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.diagonal3Values(540 / 330, 1, 1),
+          child: Container(
+            width: 330,
+            height: 330,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  Color.fromRGBO(255, 213, 0, .06),
+                  Color.fromRGBO(255, 232, 120, .045),
+                  Color.fromRGBO(255, 250, 225, .024),
+                  Color.fromRGBO(255, 255, 255, 0),
+                ],
+                stops: [0, .30, .58, 1],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

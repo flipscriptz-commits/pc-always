@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'package:auto_size_text/auto_size_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/animated_rotation_widget.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
@@ -14,6 +13,7 @@ import 'package:flutter_hbb/desktop/pages/connection_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -74,98 +74,78 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     ));
   }
 
-  /// PC Always home: brand banner on top, then the connect card and the
-  /// "Let others connect to this PC" card (see ConnectionPage.belowConnect).
-  Widget buildPcAlwaysHome(BuildContext context) {
-    return Column(
-      children: [
-        buildBrandBanner(context),
-        Expanded(
-          child: Container(
-            color: Theme.of(context).scaffoldBackgroundColor,
-            child: ConnectionPage(belowConnect: buildLetOthersConnect(context)),
-          ),
-        ),
-      ],
-    );
-  }
+  /// PC Always "Recent & saved PCs" view, opened from the settings menu.
+  final RxBool _showPeers = false.obs;
 
-  Widget buildBrandBanner(BuildContext context) {
+  /// PC Always home: logo + slogan and settings gear on top, code field and
+  /// Connect centred, status in the bottom-left corner, a very subtle glow behind.
+  Widget buildPcAlwaysHome(BuildContext context) {
     return Container(
-      width: double.infinity,
-      color: MyTheme.brandBlack,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-      child: Row(
+      color: PcColors.bg,
+      child: Stack(
         children: [
-          SvgPicture.asset('assets/icon.svg', width: 52, height: 52),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  getAppDisplayName(),
-                  style: const TextStyle(
-                      color: MyTheme.accent,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Connect to your PC from anywhere.',
-                  style: TextStyle(color: Color(0xFFBBBBBB), fontSize: 14),
-                ),
-              ],
+          // Ambient glow, centred just above the code field.
+          Positioned.fill(
+            child: Center(
+              child: Transform.translate(
+                offset: const Offset(0, -92),
+                child: const PcAmbientGlow(),
+              ),
             ),
           ),
+          Positioned.fill(
+            child: ConnectionPage(
+              belowConnect: buildPcHelpCards(context),
+              showPeers: _showPeers,
+              peersTopInset: 160,
+            ),
+          ),
+          Positioned(left: 0, right: 0, top: 0, child: buildPcHeader(context)),
+          const Positioned(left: 20, bottom: 16, child: PcStatusCorner()),
         ],
       ),
     );
   }
 
-  Widget buildLetOthersConnect(BuildContext context) {
-    final textColor = Theme.of(context).textTheme.titleLarge?.color;
+  Widget buildPcHeader(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 18, 28, 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              PcAlwaysLogo(),
+              Padding(
+                padding: EdgeInsets.only(left: 2, top: 6),
+                child: PcSlogan(),
+              ),
+            ],
+          ),
+          const Spacer(),
+          if (!bind.isDisableSettings())
+            PcGearButton(
+              onSettings: DesktopTabPage.onAddSetting,
+              onRecent: () => _showPeers.value = true,
+              onShare: () => showPcShareDialog(context),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Existing install/update/permission prompts and the preset-password warning,
+  /// shown near the bottom of the home screen only when they apply.
+  Widget buildPcHelpCards(BuildContext context) {
     return ChangeNotifierProvider.value(
       value: gFFI.serverModel,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           buildPresetPasswordWarning(),
-          Container(
-            margin: const EdgeInsets.only(top: 28),
-            padding: const EdgeInsets.only(top: 16, bottom: 4),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.background,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: MyTheme.accent50),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.screen_share_outlined,
-                        size: 18, color: textColor),
-                    const SizedBox(width: 8),
-                    Text('Let others connect to this PC',
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: textColor)),
-                  ],
-                ).marginOnly(left: 20, right: 16),
-                Text(
-                  'Give someone this ID and password so they can connect to this PC.',
-                  style: TextStyle(
-                      fontSize: 12, color: textColor?.withOpacity(0.6)),
-                ).marginOnly(left: 20, right: 16, top: 4, bottom: 6),
-                buildIDBoard(context),
-                buildPasswordBoard(context),
-              ],
-            ),
-          ),
           FutureBuilder<Widget>(
             future: Future.value(
                 Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),

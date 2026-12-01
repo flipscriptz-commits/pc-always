@@ -91,9 +91,13 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
 
   @override
   Widget build(BuildContext context) {
+    // PC Always: near-black window with a subtle border.
     final tabWidget = Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xFF2A2A2A)),
+        ),
         child: Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.background,
+            backgroundColor: const Color(0xFF0A0A0A),
             body: DesktopTab(
               controller: tabController,
               showTitle: true,
