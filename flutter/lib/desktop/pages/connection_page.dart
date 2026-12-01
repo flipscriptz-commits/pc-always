@@ -20,6 +20,7 @@ import '../../common/widgets/peer_tab_page.dart';
 import '../../common/widgets/autocomplete.dart';
 import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
+import '../../desktop/widgets/pc_always_widgets.dart';
 
 class OnlineStatusWidget extends StatefulWidget {
   const OnlineStatusWidget({Key? key, this.onSvcStatusChanged})
@@ -189,11 +190,19 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
 
 /// Connection page for connecting to a remote peer.
 class ConnectionPage extends StatefulWidget {
-  const ConnectionPage({Key? key, this.belowConnect}) : super(key: key);
+  const ConnectionPage(
+      {Key? key, this.belowConnect, this.showPeers, this.peersTopInset = 0})
+      : super(key: key);
 
-  /// When set, the simplified PC Always home layout is used and this widget is
-  /// shown under the connect card. When null, the original layout is used.
+  /// When set, the PC Always home layout is used and this widget (help cards)
+  /// is shown near the bottom. When null, the original layout is used.
   final Widget? belowConnect;
+
+  /// PC Always layout: true shows "Recent & saved PCs" instead of the code field.
+  final RxBool? showPeers;
+
+  /// PC Always layout: space left at the top of the peers view for the header.
+  final double peersTopInset;
 
   @override
   State<ConnectionPage> createState() => _ConnectionPageState();
@@ -485,27 +494,58 @@ class _ConnectionPageState extends State<ConnectionPage>
                   ) {
                     updateTextAndPreserveSelection(
                         fieldTextEditingController, _idController.text);
+                    final pc = widget.belowConnect != null;
                     return Obx(() => TextField(
                           autocorrect: false,
                           enableSuggestions: false,
                           keyboardType: TextInputType.visiblePassword,
                           focusNode: fieldFocusNode,
-                          style: const TextStyle(
-                            fontFamily: 'WorkSans',
-                            fontSize: 22,
-                            height: 1.4,
-                          ),
+                          autofocus: pc,
+                          textAlign: pc ? TextAlign.center : TextAlign.start,
+                          style: pc
+                              ? const TextStyle(
+                                  fontFamily: kPcCodeFont,
+                                  fontSize: 30,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 30 * .14,
+                                  color: Colors.white,
+                                )
+                              : const TextStyle(
+                                  fontFamily: 'WorkSans',
+                                  fontSize: 22,
+                                  height: 1.4,
+                                ),
                           maxLines: 1,
-                          cursorColor:
-                              Theme.of(context).textTheme.titleLarge?.color,
-                          decoration: InputDecoration(
-                              filled: false,
-                              counterText: '',
-                              hintText: _idInputFocused.value
-                                  ? null
-                                  : translate('Enter Remote ID'),
-                              contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 15, vertical: 13)),
+                          cursorColor: pc
+                              ? PcColors.yellow
+                              : Theme.of(context).textTheme.titleLarge?.color,
+                          decoration: pc
+                              ? InputDecoration(
+                                  filled: false,
+                                  counterText: '',
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  hintText: "Enter the other PC's code",
+                                  hintStyle: TextStyle(
+                                    fontFamily: kPcCodeFont,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 20 * .02,
+                                    color: _idInputFocused.value
+                                        ? PcColors.grey
+                                        : const Color(0xFFC8C8C8),
+                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 48, vertical: 12))
+                              : InputDecoration(
+                                  filled: false,
+                                  counterText: '',
+                                  hintText: _idInputFocused.value
+                                      ? null
+                                      : translate('Enter Remote ID'),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 15, vertical: 13)),
                           controller: fieldTextEditingController,
                           inputFormatters: [IDTextInputFormatter()],
                           onChanged: (v) {
@@ -680,136 +720,123 @@ class _ConnectionPageState extends State<ConnectionPage>
                 );
   }
 
+  RxBool get _peersView => widget.showPeers ?? _showPeers;
+
   Widget _buildPcAlwaysLayout(BuildContext context, bool isOutgoingOnly) {
-    final home = SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildConnectCard(context),
-              widget.belowConnect!,
-            ],
+    // Code field + Connect, centred; help cards (install, update, permissions) near the bottom.
+    final home = Stack(
+      children: [
+        Center(
+          child: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildPcCodeField(context),
+                const SizedBox(height: 14),
+                PcConnectButton(onPressed: () => onConnect()),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    return Column(
-      children: [
-        _buildViewSwitcher(context),
-        const Divider(height: 1),
-        Expanded(
-          child: Obx(() => IndexedStack(
-                index: _showPeers.value ? 1 : 0,
-                children: [
-                  home,
-                  PeerTabPage().paddingOnly(left: 12.0, top: 8),
-                ],
-              )),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 52,
+          child: Center(
+            child: SizedBox(width: 420, child: widget.belowConnect!),
+          ),
         ),
-        if (!isOutgoingOnly) const Divider(height: 1),
-        if (!isOutgoingOnly) OnlineStatusWidget(),
+        // Keeps the service status polling running; the visible status is drawn by the home page.
+        if (!isOutgoingOnly) Offstage(child: OnlineStatusWidget()),
       ],
     );
-  }
-
-  Widget _buildViewSwitcher(BuildContext context) {
-    final textColor = Theme.of(context).textTheme.titleLarge?.color;
-    Widget item(String label, IconData icon, bool peers) => Obx(() {
-          final selected = _showPeers.value == peers;
-          final color = selected ? MyTheme.brandBlack : textColor;
-          return InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => _showPeers.value = peers,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: selected ? MyTheme.accent : Colors.transparent,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 16, color: color),
-                  const SizedBox(width: 6),
-                  Text(label,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.normal,
-                          color: color)),
-                ],
-              ),
-            ),
-          );
-        });
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Row(
+    final peers = Padding(
+      padding: EdgeInsets.only(top: widget.peersTopInset, left: 12, right: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          item('Home', Icons.home_outlined, false),
-          const SizedBox(width: 6),
-          item('Recent & saved PCs', Icons.history, true),
+          Row(children: [
+            TextButton.icon(
+              onPressed: () => _peersView.value = false,
+              icon: const Icon(Icons.arrow_back_rounded, size: 18),
+              label: Text(translate('Back')),
+              style: TextButton.styleFrom(foregroundColor: PcColors.text),
+            ),
+            const SizedBox(width: 8),
+            const Text('Recent & saved PCs',
+                style: TextStyle(
+                    fontFamily: kPcUiFont,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white)),
+          ]),
+          const SizedBox(height: 6),
+          Expanded(child: PeerTabPage()),
         ],
       ),
     );
+    return Obx(() => IndexedStack(
+          index: _peersView.value ? 1 : 0,
+          children: [home, peers],
+        ));
   }
 
-  Widget _buildConnectCard(BuildContext context) {
-    final textColor = Theme.of(context).textTheme.titleLarge?.color;
+  Widget _buildPcCodeField(BuildContext context) {
+    const help = TextSpan(children: [
+      TextSpan(text: 'Open PC Always on the PC you want to reach,\nthen choose '),
+      TextSpan(
+          text: 'Share this PC',
+          style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white)),
+      TextSpan(text: ' from the settings menu\nto see its code.'),
+    ]);
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Connect to another PC',
-            style: TextStyle(
-                fontSize: 22, fontWeight: FontWeight.w700, color: textColor)),
-        const SizedBox(height: 4),
-        Text(
-            'Type the ID shown on the PC you want to reach, then press the yellow button.',
-            style: TextStyle(fontSize: 13, color: textColor?.withOpacity(0.6))),
-        const SizedBox(height: 16),
-        Text('ID of the PC to connect to',
-            style: TextStyle(
-                fontSize: 13, fontWeight: FontWeight.w600, color: textColor)),
-        const SizedBox(height: 6),
-        _buildIdAutocomplete(context),
-        const SizedBox(height: 14),
-        Row(
+        Stack(
+          alignment: Alignment.centerRight,
           children: [
-            Expanded(
-              child: SizedBox(
-                height: 54,
-                child: ElevatedButton(
-                  onPressed: () => onConnect(),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: MyTheme.accent,
-                    foregroundColor: MyTheme.brandBlack,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                    textStyle: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.arrow_forward_rounded),
-                      SizedBox(width: 8),
-                      Text('Connect to my PC'),
-                    ],
+            _buildIdAutocomplete(context),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Tooltip(
+                richMessage: help,
+                triggerMode: TooltipTriggerMode.tap,
+                showDuration: const Duration(seconds: 8),
+                preferBelow: true,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                textStyle: const TextStyle(
+                    fontFamily: kPcUiFont,
+                    fontSize: 12.5,
+                    height: 1.5,
+                    color: Color(0xFFD4D4D8)),
+                decoration: BoxDecoration(
+                  color: PcColors.bg,
+                  border: Border.all(color: PcColors.edge),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: Center(
+                    child: PcHoverIcon(
+                        icon: Icons.help_outline_rounded,
+                        size: 20,
+                        color: Color(0xFFCFCFCF)),
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            Tooltip(
-              message: 'More ways to connect',
-              child: _buildMoreMenuButton(context, size: 54),
-            ),
           ],
         ),
+        const SizedBox(height: 2),
+        Obx(() => PcTaperedLine(
+              focused: _idInputFocused.value,
+              shimmer: true,
+            )),
       ],
     );
   }
