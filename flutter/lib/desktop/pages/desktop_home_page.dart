@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:auto_size_text/auto_size_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/animated_rotation_widget.dart';
 import 'package:flutter_hbb/common/widgets/custom_password.dart';
@@ -32,7 +33,7 @@ class DesktopHomePage extends StatefulWidget {
   State<DesktopHomePage> createState() => _DesktopHomePageState();
 }
 
-const borderColor = Color(0xFF2F65BA);
+const borderColor = MyTheme.accent;
 
 class _DesktopHomePageState extends State<DesktopHomePage>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
@@ -59,6 +60,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget build(BuildContext context) {
     super.build(context);
     final isIncomingOnly = bind.isIncomingOnly();
+    if (!isIncomingOnly && !bind.isOutgoingOnly()) {
+      return _buildBlock(child: buildPcAlwaysHome(context));
+    }
     return _buildBlock(
         child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -68,6 +72,113 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         if (!isIncomingOnly) Expanded(child: buildRightPane(context)),
       ],
     ));
+  }
+
+  /// PC Always home: brand banner on top, then the connect card and the
+  /// "Let others connect to this PC" card (see ConnectionPage.belowConnect).
+  Widget buildPcAlwaysHome(BuildContext context) {
+    return Column(
+      children: [
+        buildBrandBanner(context),
+        Expanded(
+          child: Container(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            child: ConnectionPage(belowConnect: buildLetOthersConnect(context)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget buildBrandBanner(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      color: MyTheme.brandBlack,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      child: Row(
+        children: [
+          SvgPicture.asset('assets/icon.svg', width: 52, height: 52),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  getAppDisplayName(),
+                  style: const TextStyle(
+                      color: MyTheme.accent,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      height: 1.1),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Connect to your PC from anywhere.',
+                  style: TextStyle(color: Color(0xFFBBBBBB), fontSize: 14),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget buildLetOthersConnect(BuildContext context) {
+    final textColor = Theme.of(context).textTheme.titleLarge?.color;
+    return ChangeNotifierProvider.value(
+      value: gFFI.serverModel,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          buildPresetPasswordWarning(),
+          Container(
+            margin: const EdgeInsets.only(top: 28),
+            padding: const EdgeInsets.only(top: 16, bottom: 4),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.background,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: MyTheme.accent50),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.screen_share_outlined,
+                        size: 18, color: textColor),
+                    const SizedBox(width: 8),
+                    Text('Let others connect to this PC',
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: textColor)),
+                  ],
+                ).marginOnly(left: 20, right: 16),
+                Text(
+                  'Give someone this ID and password so they can connect to this PC.',
+                  style: TextStyle(
+                      fontSize: 12, color: textColor?.withOpacity(0.6)),
+                ).marginOnly(left: 20, right: 16, top: 4, bottom: 6),
+                buildIDBoard(context),
+                buildPasswordBoard(context),
+              ],
+            ),
+          ),
+          FutureBuilder<Widget>(
+            future: Future.value(
+                Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
+            builder: (_, data) {
+              if (data.hasData) {
+                return data.data!;
+              }
+              return const Offstage();
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildBlock({required Widget child}) {
