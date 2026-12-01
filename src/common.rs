@@ -1236,6 +1236,15 @@ pub fn get_app_name() -> String {
     hbb_common::config::APP_NAME.read().unwrap().clone()
 }
 
+pub fn get_app_display_name() -> String {
+    let name = get_app_name();
+    if name == "PCAlways" {
+        "PC Always".to_owned()
+    } else {
+        name
+    }
+}
+
 #[inline]
 pub fn is_rustdesk() -> bool {
     hbb_common::config::APP_NAME.read().unwrap().eq("RustDesk")
