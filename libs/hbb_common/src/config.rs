@@ -480,7 +480,9 @@ pub fn portable_config_dir() -> Option<PathBuf> {
     DIR.get_or_init(|| {
         let exe = std::env::current_exe().ok()?;
         let dir = exe.parent()?;
-        if !dir.join("portable").is_file() {
+        // The "portable" marker file, or simply running from a USB stick (in case
+        // only the app was copied, without the marker).
+        if !dir.join("portable").is_file() && !is_removable_drive(dir) {
             return None;
         }
         let mut path = dir.join(format!("{}-data", APP_NAME.read().unwrap()));
@@ -488,6 +490,25 @@ pub fn portable_config_dir() -> Option<PathBuf> {
         Some(path)
     })
     .clone()
+}
+
+/// True when `dir` is on a removable drive (a USB stick).
+#[cfg(windows)]
+fn is_removable_drive(dir: &std::path::Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    const DRIVE_REMOVABLE: u32 = 2;
+    // "E:\\" from "E:\PC-Always"; UNC and other paths are not removable.
+    let mut root = match dir.components().next() {
+        Some(std::path::Component::Prefix(p)) => p.as_os_str().to_owned(),
+        _ => return false,
+    };
+    root.push("\\");
+    let wide: Vec<u16> = root.encode_wide().chain(std::iter::once(0)).collect();
+    unsafe { GetDriveTypeW(wide.as_ptr()) == DRIVE_REMOVABLE }
 }
 
 fn patch(path: PathBuf) -> PathBuf {
