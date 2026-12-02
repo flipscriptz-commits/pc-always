@@ -502,6 +502,8 @@ pub enum Data {
     CheckHwcodec,
     #[cfg(feature = "flutter")]
     VideoConnCount(Option<usize>),
+    #[cfg(feature = "flutter")]
+    UnencryptedVideoConnCount(Option<usize>),
     // Although the key is not necessary, it is used to avoid hardcoding the key.
     WaylandScreencastRestoreToken((String, String)),
     HwCodecConfig(Option<String>),
@@ -978,6 +980,11 @@ async fn handle(data: Data, stream: &mut Connection) {
                 .filter(|x| x.conn_type == crate::server::AuthConnType::Remote)
                 .count();
             allow_err!(stream.send(&Data::VideoConnCount(Some(n))).await);
+        }
+        #[cfg(feature = "flutter")]
+        Data::UnencryptedVideoConnCount(None) => {
+            let n = crate::server::unencrypted_remote_conn_count();
+            allow_err!(stream.send(&Data::UnencryptedVideoConnCount(Some(n))).await);
         }
         Data::Config((name, value)) => match value {
             None => {

@@ -185,6 +185,10 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
     try {
       stateGlobal.videoConnCount.value = status['video_conn_count'] as int;
     } catch (_) {}
+    try {
+      stateGlobal.unencryptedVideoConnCount.value =
+          status['unencrypted_video_conn_count'] as int;
+    } catch (_) {}
   }
 }
 
@@ -244,7 +248,10 @@ class _ConnectionPageState extends State<ConnectionPage>
     super.initState();
     _allPeersLoader.init(setState);
     _idFocusNode.addListener(onFocusChanged);
-    if (_idController.text.isEmpty) {
+    // PC Always layout: the field starts empty showing "Enter code" and is never
+    // filled in automatically (no last-ID restore, nothing written on connect).
+    if (widget.belowConnect != null) pcKeepCodeFieldEmpty = true;
+    if (_idController.text.isEmpty && widget.belowConnect == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final lastRemoteId = await bind.mainGetLastRemoteId();
         if (lastRemoteId != _idController.id) {
@@ -445,7 +452,11 @@ class _ConnectionPageState extends State<ConnectionPage>
   Widget _buildIdAutocomplete(BuildContext context) {
     return RawAutocomplete<Peer>(
                   optionsBuilder: (TextEditingValue textEditingValue) {
-                    if (textEditingValue.text == '') {
+                    // PC Always: no suggestion dropdown under the code field; recent
+                    // PCs are in the gear panel's "Recent & saved PCs".
+                    if (widget.belowConnect != null) {
+                      _autocompleteOpts = const Iterable<Peer>.empty();
+                    } else if (textEditingValue.text == '') {
                       _autocompleteOpts = const Iterable<Peer>.empty();
                     } else if (_allPeersLoader.peers.isEmpty &&
                         !_allPeersLoader.isPeersLoaded) {
@@ -502,7 +513,10 @@ class _ConnectionPageState extends State<ConnectionPage>
                     updateTextAndPreserveSelection(
                         fieldTextEditingController, _idController.text);
                     final pc = widget.belowConnect != null;
-                    return Obx(() => TextField(
+                    // Only the original layout's field reads _idInputFocused (its
+                    // hint). An Obx that reads no observable throws, so the PC Always
+                    // field is built without one.
+                    Widget buildField({bool hideCaret = false}) => TextField(
                           autocorrect: false,
                           enableSuggestions: false,
                           keyboardType: TextInputType.visiblePassword,
@@ -525,7 +539,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                                 ),
                           maxLines: 1,
                           cursorColor: pc
-                              ? PcColors.yellow
+                              ? (hideCaret ? Colors.transparent : PcColors.yellow)
                               : Theme.of(context).textTheme.titleLarge?.color,
                           decoration: pc
                               ? InputDecoration(
@@ -536,7 +550,8 @@ class _ConnectionPageState extends State<ConnectionPage>
                                   focusedBorder: InputBorder.none,
                                   // "Enter code" is drawn by _buildPcCodeField.
                                   contentPadding: EdgeInsets.symmetric(
-                                      horizontal: widget.compact ? 8 : 48,
+                                      // Room for a 10-digit code within the 360px column.
+                                      horizontal: widget.compact ? 8 : 34,
                                       vertical: widget.compact ? 9 : 12))
                               : InputDecoration(
                                   filled: false,
@@ -554,7 +569,13 @@ class _ConnectionPageState extends State<ConnectionPage>
                           onSubmitted: (_) {
                             onConnect();
                           },
-                        ).workaroundFreezeLinuxMint());
+                        ).workaroundFreezeLinuxMint();
+                    return pc
+                        ? ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: fieldTextEditingController,
+                            builder: (context, value, _) =>
+                                buildField(hideCaret: value.text.isEmpty))
+                        : Obx(buildField);
                   },
                   onSelected: (option) {
                     setState(() {
@@ -733,7 +754,7 @@ class _ConnectionPageState extends State<ConnectionPage>
             // A little above centre, balancing the two bottom corners.
             offset: const Offset(0, -kPcWindowCentreOffset - 16),
             child: SizedBox(
-              width: 420,
+              width: 360,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -902,7 +923,15 @@ class _ConnectionPageState extends State<ConnectionPage>
   }
 
   Widget _buildPcHelpIcon() {
-    const help = TextSpan(children: [
+    // The text style lives on the span: Tooltip does not allow both a
+    // richMessage and a textStyle.
+    const help = TextSpan(
+        style: TextStyle(
+            fontFamily: kPcUiFont,
+            fontSize: 12.5,
+            height: 1.5,
+            color: Color(0xFFD4D4D8)),
+        children: [
       TextSpan(text: 'Open PC Always on the PC you want to reach.\nIts code is shown under the '),
       TextSpan(
           text: 'Connect',
@@ -916,11 +945,6 @@ class _ConnectionPageState extends State<ConnectionPage>
                 preferBelow: true,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                textStyle: const TextStyle(
-                    fontFamily: kPcUiFont,
-                    fontSize: 12.5,
-                    height: 1.5,
-                    color: Color(0xFFD4D4D8)),
                 decoration: BoxDecoration(
                   color: PcColors.bg,
                   border: Border.all(color: PcColors.edge),

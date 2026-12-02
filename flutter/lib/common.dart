@@ -2614,6 +2614,10 @@ connectMainDesktop(String id,
 /// If [isViewCamera], starts a session only for view camera.
 /// If [isTcpTunneling], starts a session only for tcp tunneling.
 /// If [isRDP], starts a session only for rdp.
+/// PC Always: the home screen's code field only ever shows what the user typed,
+/// so connecting (e.g. from Recent & saved PCs) does not write the ID into it.
+bool pcKeepCodeFieldEmpty = false;
+
 connect(BuildContext context, String id,
     {bool isFileTransfer = false,
     bool isViewCamera = false,
@@ -2626,7 +2630,7 @@ connect(BuildContext context, String id,
     bool? isSharedPassword,
     String loginMethod = ''}) async {
   if (id == '') return;
-  if (!isDesktop || desktopType == DesktopType.main) {
+  if ((!isDesktop || desktopType == DesktopType.main) && !pcKeepCodeFieldEmpty) {
     try {
       if (Get.isRegistered<IDTextEditingController>()) {
         final idController = Get.find<IDTextEditingController>();

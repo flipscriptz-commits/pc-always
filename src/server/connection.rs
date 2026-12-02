@@ -355,6 +355,20 @@ impl TerminalUserToken {
         }
     }
 }
+/// PC Always: ids of authorized connections whose stream is not encrypted.
+pub static UNENCRYPTED_CONNS: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+
+/// PC Always: authorized remote-control connections that are not encrypted.
+pub fn unencrypted_remote_conn_count() -> usize {
+    let unencrypted = UNENCRYPTED_CONNS.lock().unwrap().clone();
+    AUTHED_CONNS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|c| c.conn_type == AuthConnType::Remote && unencrypted.contains(&c.conn_id))
+        .count()
+}
+
 pub struct Connection {
     inner: ConnInner,
     display_idx: usize,
@@ -1967,6 +1981,9 @@ impl Connection {
             self.tx_from_authed.clone(),
             self.lr.clone(),
         ));
+        if !self.stream.is_secured() {
+            UNENCRYPTED_CONNS.lock().unwrap().push(self.inner.id());
+        }
         self.session_last_recv_time = SESSIONS
             .lock()
             .unwrap()
@@ -7234,6 +7251,10 @@ mod raii {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             clear_relative_mouse_active(self.0);
             AUTHED_CONNS.lock().unwrap().retain(|c| c.conn_id != self.0);
+            super::UNENCRYPTED_CONNS
+                .lock()
+                .unwrap()
+                .retain(|&c| c != self.0);
             let remote_count = AUTHED_CONNS
                 .lock()
                 .unwrap()
