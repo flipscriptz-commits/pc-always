@@ -607,7 +607,12 @@ class _DesktopTabState extends State<DesktopTab>
 
   Widget _buildBar() {
     final isIncomingHomePage = bind.isIncomingOnly() && isInHomePage();
-    return Row(
+    // PC Always: on the main window's home screen the icon and title are centred.
+    final centredTitle = controller.tabType == DesktopTabType.main &&
+        isHideSingleItem() &&
+        !kUseCompatibleUiMode &&
+        !isMacOS;
+    final bar = Row(
       children: [
         Expanded(
             child: GestureDetector(
@@ -645,7 +650,7 @@ class _DesktopTabState extends State<DesktopTab>
                           width: 78,
                         )),
                     Offstage(
-                      offstage: kUseCompatibleUiMode || isMacOS,
+                      offstage: kUseCompatibleUiMode || isMacOS || centredTitle,
                       child: Row(children: [
                         Offstage(
                           offstage: !showLogo,
@@ -710,6 +715,26 @@ class _DesktopTabState extends State<DesktopTab>
         ).paddingOnly(left: 10)
       ],
     );
+    if (!centredTitle) return bar;
+    return Stack(children: [
+      bar,
+      Positioned.fill(
+        child: IgnorePointer(
+          child: Center(
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              loadIcon(20),
+              const SizedBox(width: 9),
+              Text(getAppDisplayName(),
+                  style: const TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white)),
+            ]),
+          ),
+        ),
+      ),
+    ]);
   }
 }
 

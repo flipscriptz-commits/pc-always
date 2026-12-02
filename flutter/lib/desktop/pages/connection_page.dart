@@ -191,8 +191,15 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
 /// Connection page for connecting to a remote peer.
 class ConnectionPage extends StatefulWidget {
   const ConnectionPage(
-      {Key? key, this.belowConnect, this.showPeers, this.peersTopInset = 0})
+      {Key? key,
+      this.belowConnect,
+      this.showPeers,
+      this.peersTopInset = 0,
+      this.compact = false})
       : super(key: key);
+
+  /// PC Always layout in a small window: only the code field and Connect.
+  final bool compact;
 
   /// When set, the PC Always home layout is used and this widget (help cards)
   /// is shown near the bottom. When null, the original layout is used.
@@ -503,11 +510,12 @@ class _ConnectionPageState extends State<ConnectionPage>
                           autofocus: pc,
                           textAlign: pc ? TextAlign.center : TextAlign.start,
                           style: pc
-                              ? const TextStyle(
+                              ? TextStyle(
                                   fontFamily: kPcCodeFont,
-                                  fontSize: 30,
+                                  fontSize: widget.compact ? 24 : 30,
                                   fontWeight: FontWeight.w600,
-                                  letterSpacing: 30 * .14,
+                                  letterSpacing:
+                                      (widget.compact ? 24 : 30) * .14,
                                   color: Colors.white,
                                 )
                               : const TextStyle(
@@ -526,18 +534,10 @@ class _ConnectionPageState extends State<ConnectionPage>
                                   border: InputBorder.none,
                                   enabledBorder: InputBorder.none,
                                   focusedBorder: InputBorder.none,
-                                  hintText: "Enter the other PC's code",
-                                  hintStyle: TextStyle(
-                                    fontFamily: kPcCodeFont,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 20 * .02,
-                                    color: _idInputFocused.value
-                                        ? PcColors.grey
-                                        : const Color(0xFFC8C8C8),
-                                  ),
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 48, vertical: 12))
+                                  // "Enter code" is drawn by _buildPcCodeField.
+                                  contentPadding: EdgeInsets.symmetric(
+                                      horizontal: widget.compact ? 8 : 48,
+                                      vertical: widget.compact ? 9 : 12))
                               : InputDecoration(
                                   filled: false,
                                   counterText: '',
@@ -724,11 +724,14 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   Widget _buildPcAlwaysLayout(BuildContext context, bool isOutgoingOnly) {
     // Code field + Connect, centred; help cards (install, update, permissions) near the bottom.
-    final home = Stack(
+    final home = widget.compact
+        ? _buildPcCompactHome(context, isOutgoingOnly)
+        : Stack(
       children: [
         Center(
           child: Transform.translate(
-            offset: const Offset(0, -kPcWindowCentreOffset),
+            // A little above centre, balancing the two bottom corners.
+            offset: const Offset(0, -kPcWindowCentreOffset - 16),
             child: SizedBox(
               width: 420,
               child: Column(
@@ -737,11 +740,11 @@ class _ConnectionPageState extends State<ConnectionPage>
                 children: [
                   // Same height as the code line below, so the field and the
                   // Connect button stay exactly centred.
-                  const SizedBox(height: 18 + PcOwnCode.height),
+                  const SizedBox(height: 14 + PcOwnCode.height),
                   _buildPcCodeField(context),
                   const SizedBox(height: 14),
                   PcConnectButton(onPressed: () => onConnect()),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 14),
                   const PcOwnCode(),
                 ],
               ),
@@ -751,7 +754,7 @@ class _ConnectionPageState extends State<ConnectionPage>
         Positioned(
           left: 0,
           right: 0,
-          bottom: 52,
+          top: 8,
           child: Center(
             child: SizedBox(width: 420, child: widget.belowConnect!),
           ),
@@ -791,7 +794,114 @@ class _ConnectionPageState extends State<ConnectionPage>
         ));
   }
 
+  /// Small window: code field and Connect centred above the bottom bar.
+  Widget _buildPcCompactHome(BuildContext context, bool isOutgoingOnly) {
+    return Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: kPcCompactBottomBar),
+          child: Center(
+            child: SizedBox(
+              width: 290,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildPcCodeField(context),
+                  const SizedBox(height: 18),
+                  PcConnectButton(onPressed: () => onConnect(), compact: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (!isOutgoingOnly) Offstage(child: OnlineStatusWidget()),
+      ],
+    );
+  }
+
   Widget _buildPcCodeField(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Stack(
+          children: [
+            _buildIdAutocomplete(context),
+            Positioned.fill(child: _buildPcFieldOverlay()),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Obx(() => PcTaperedLine(
+              focused: _idInputFocused.value,
+              shimmer: !widget.compact,
+            )),
+      ],
+    );
+  }
+
+  /// "Enter code" with a small yellow link icon while the field is empty, and
+  /// (full size) the "?" 12px after the text or the typed digits.
+  Widget _buildPcFieldOverlay() {
+    final compact = widget.compact;
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _idEditingController,
+      builder: (context, value, _) => Obx(() {
+        final focused = _idInputFocused.value;
+        final help = compact ? null : _buildPcHelpIcon();
+        if (value.text.isEmpty) {
+          return Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IgnorePointer(
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.link_rounded,
+                        size: compact ? 17 : 20,
+                        color: PcColors.yellow.withOpacity(focused ? .45 : .7)),
+                    SizedBox(width: compact ? 8 : 10),
+                    Text('Enter code',
+                        style: TextStyle(
+                          fontFamily: kPcCodeFont,
+                          fontSize: compact ? 16 : 20,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: (compact ? 16 : 20) * .02,
+                          color: focused
+                              ? PcColors.grey
+                              : const Color(0xFFC8C8C8),
+                        )),
+                  ]),
+                ),
+                if (help != null) ...[const SizedBox(width: 12 - 7), help],
+              ],
+            ),
+          );
+        }
+        if (help == null) return const SizedBox.shrink();
+        return LayoutBuilder(builder: (context, c) {
+          const size = 30.0, spacing = 30 * .14;
+          final tp = TextPainter(
+              text: TextSpan(
+                  text: value.text,
+                  style: const TextStyle(
+                      fontFamily: kPcCodeFont,
+                      fontSize: size,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: spacing)),
+              textDirection: TextDirection.ltr)
+            ..layout();
+          // Centred text; its width includes the spacing after the last digit.
+          final lastDigitRight = c.maxWidth / 2 + tp.width / 2 - spacing;
+          final left = (lastDigitRight + 12 - 7).clamp(0.0, c.maxWidth - 34);
+          return Stack(children: [
+            Positioned(left: left, top: 0, bottom: 0, child: Center(child: help)),
+          ]);
+        });
+      }),
+    );
+  }
+
+  Widget _buildPcHelpIcon() {
     const help = TextSpan(children: [
       TextSpan(text: 'Open PC Always on the PC you want to reach.\nIts code is shown under the '),
       TextSpan(
@@ -799,17 +909,7 @@ class _ConnectionPageState extends State<ConnectionPage>
           style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white)),
       TextSpan(text: ' button,\nnext to "This PC\'s code".'),
     ]);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Stack(
-          alignment: Alignment.centerRight,
-          children: [
-            _buildIdAutocomplete(context),
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: Tooltip(
+    return Tooltip(
                 richMessage: help,
                 triggerMode: TooltipTriggerMode.tap,
                 showDuration: const Duration(seconds: 8),
@@ -836,16 +936,6 @@ class _ConnectionPageState extends State<ConnectionPage>
                         color: Color(0xFFCFCFCF)),
                   ),
                 ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Obx(() => PcTaperedLine(
-              focused: _idInputFocused.value,
-              shimmer: true,
-            )),
-      ],
     );
   }
 }
