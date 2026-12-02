@@ -15,3 +15,5 @@ EXPORTS
     InstallPrinter
     UninstallPrinter
     SetPrinterInstallDefault
+    ValidatePin
+    SetPin

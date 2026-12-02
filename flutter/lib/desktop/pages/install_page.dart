@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/desktop/widgets/install_directory_confirmation.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
@@ -70,6 +71,30 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   final RxBool desktopicon = true.obs;
   final RxBool printer = false.obs;
   final RxBool launchApp = true.obs;
+  // PC Always: the home PC's 6-digit PIN, chosen here and applied after install.
+  final pinController = TextEditingController();
+  final pin2Controller = TextEditingController();
+  final RxBool pinOk = false.obs;
+
+  void _checkPin() {
+    pinOk.value = RegExp(r'^\d{6}$').hasMatch(pinController.text) &&
+        pinController.text == pin2Controller.text;
+  }
+
+  Widget _pinField(TextEditingController c, String hint) {
+    return SizedBox(
+      width: 150,
+      child: TextField(
+        controller: c,
+        obscureText: true,
+        maxLength: 6,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        onChanged: (_) => _checkPin(),
+        decoration: InputDecoration(hintText: hint, counterText: ''),
+      ),
+    );
+  }
   final RxBool showProgress = false.obs;
   final RxBool btnEnabled = true.obs;
   final RxBool cancelEnabled = true.obs;
@@ -215,6 +240,18 @@ class _InstallPageBodyState extends State<_InstallPageBody>
               Option(printer, label: 'Install {$appName} Printer')
                   .marginOnly(bottom: 7),
               Option(launchApp, label: 'Launch ${getAppDisplayName()} when done'),
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                        'Choose a 6-digit PIN. Anyone connecting to this PC will need it.'),
+                  ),
+                  _pinField(pinController, 'PIN').marginOnly(left: 10),
+                  _pinField(pin2Controller, 'Type it again')
+                      .marginOnly(left: 10),
+                ]),
+              ),
               Container(
                   padding: EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -276,7 +313,8 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                     () => ElevatedButton.icon(
                       icon: Icon(Icons.done_rounded, size: 16),
                       label: Text(translate('Accept and Install')),
-                      onPressed: btnEnabled.value ? install : null,
+                      onPressed:
+                          btnEnabled.value && pinOk.value ? install : null,
                       style: buttonStyle,
                     ),
                   ),
@@ -312,6 +350,8 @@ class _InstallPageBodyState extends State<_InstallPageBody>
       if (desktopicon.value) args += ' desktopicon';
       if (printer.value) args += ' printer';
       if (!launchApp.value) args += ' nolaunch';
+      // Taken off again before the install script runs (never written to it).
+      args += ' pin=${pinController.text}';
       bind.installInstallMe(options: args, path: installPath);
     }
 

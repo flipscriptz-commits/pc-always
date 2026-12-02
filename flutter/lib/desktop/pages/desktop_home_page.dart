@@ -15,6 +15,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_help_page.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart';
 import 'package:flutter_hbb/utils/pc_session_security.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
@@ -84,6 +85,32 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   /// Gear menu panel (slides in from the right).
   final RxBool _showMenu = false.obs;
+
+  /// "Choose a PIN" screen: shown on the installed home PC until a PIN is set
+  /// (setup normally sets it; this covers silent installs and older builds).
+  final RxBool _needPin = false.obs;
+  bool _pinLater = false;
+  int _pinCheckTick = 0;
+
+  Future<void> _checkPcPin() async {
+    if (_pinLater) return;
+    final need = await pcNeedsPin();
+    if (!_pinLater) _needPin.value = need;
+  }
+
+  Widget buildPcPinSetup() {
+    return Obx(() => _needPin.value
+        ? Positioned.fill(
+            child: PcPinSetupPage(
+              onDone: () => _needPin.value = false,
+              onLater: () {
+                _pinLater = true;
+                _needPin.value = false;
+              },
+            ),
+          )
+        : const SizedBox.shrink());
+  }
 
   /// Right-hand menu panel. In the full layout it stays clear of "This PC's
   /// code" (centred, about 310px wide); in compact mode it stops above the
@@ -161,6 +188,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 )),
           buildPcSideMenu(context, constraints, compact: false),
           buildPcHelpView(),
+          buildPcPinSetup(),
         ],
       ),
       ),
@@ -226,6 +254,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               )),
         buildPcSideMenu(context, constraints, compact: true),
         buildPcHelpView(),
+        buildPcPinSetup(),
       ],
     );
   }
@@ -924,6 +953,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   void initState() {
     super.initState();
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
+      if (_pinCheckTick++ % 3 == 0) _checkPcPin();
       await gFFI.serverModel.fetchID();
       final error = await bind.mainGetError();
       if (systemError != error) {

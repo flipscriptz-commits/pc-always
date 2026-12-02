@@ -19,5 +19,8 @@
 		<CustomAction Id="RemoveAmyuniIdd" DllEntry="RemoveAmyuniIdd" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="InstallPrinter" DllEntry="InstallPrinter" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
 		<CustomAction Id="UninstallPrinter" DllEntry="UninstallPrinter" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
+		<!-- PC Always: 6-digit PIN (checked on the PIN page, applied once the service runs). -->
+		<CustomAction Id="ValidatePin" DllEntry="ValidatePin" Impersonate="yes" Execute="immediate" Return="ignore" BinaryRef="Custom_Actions_Dll"/>
+		<CustomAction Id="SetPin" DllEntry="SetPin" Impersonate="no" Execute="deferred" Return="ignore" HideTarget="yes" BinaryRef="Custom_Actions_Dll"/>
 	</Fragment>
 </Wix>

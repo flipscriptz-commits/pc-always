@@ -111,6 +111,7 @@ pub fn goto_install() {
 pub fn install_me(_options: String, _path: String, _silent: bool, _debug: bool) {
     #[cfg(windows)]
     std::thread::spawn(move || {
+        let (_options, pin) = take_pc_always_pin(&_options);
         if let Err(err) = crate::platform::windows::install_me(&_options, _path, _silent, _debug) {
             log::error!("Installation failed: {err:#}");
             if !_silent
@@ -122,9 +123,31 @@ pub fn install_me(_options: String, _path: String, _silent: bool, _debug: bool) 
             {
                 crate::platform::windows::message_box(&format!("Installation failed:\n{err:#}!"));
             }
+        } else if let Some(pin) = pin {
+            if let Err(err) = crate::pc_always::set_pin_from_setup(&pin) {
+                log::error!("Setting the PIN failed: {err}");
+            }
         }
         std::process::exit(0);
     });
+}
+
+/// PC Always: splits the install page's "pin=XXXXXX" token off the options, so
+/// the PIN never reaches the install script.
+#[cfg(windows)]
+fn take_pc_always_pin(options: &str) -> (String, Option<String>) {
+    let mut pin = None;
+    let rest: Vec<&str> = options
+        .split_whitespace()
+        .filter(|t| match t.strip_prefix("pin=") {
+            Some(p) => {
+                pin = Some(p.to_owned());
+                false
+            }
+            None => true,
+        })
+        .collect();
+    (rest.join(" "), pin)
 }
 
 #[inline]

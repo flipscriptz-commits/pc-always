@@ -1096,3 +1096,153 @@ LExit:
     er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
     return WcaFinalize(er);
 }
+
+
+// ---------------------------------------------------------------------------
+// PC Always: the home PC's 6-digit PIN, chosen on the setup's PIN page.
+
+static bool IsSixDigitPin(LPCWSTR pin)
+{
+    if (pin == NULL || wcslen(pin) != 6) {
+        return false;
+    }
+    for (int i = 0; i < 6; i++) {
+        if (pin[i] < L'0' || pin[i] > L'9') {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Immediate, from the PIN page's Next button: PCALWAYS_PIN_VALID = "1" when both
+// boxes hold the same 6 digits; otherwise PCALWAYS_PIN_ERROR explains why.
+UINT __stdcall ValidatePin(__in MSIHANDLE hInstall)
+{
+    HRESULT hr = S_OK;
+    LPWSTR pin = NULL;
+    LPWSTR pin2 = NULL;
+    LPWSTR isUpgrade = NULL;
+
+    hr = WcaInitialize(hInstall, "ValidatePin");
+    ExitOnFailure(hr, "Failed to initialize");
+
+    hr = WcaGetProperty(L"PCALWAYS_PIN", &pin);
+    ExitOnFailure(hr, "failed to get PIN");
+    hr = WcaGetProperty(L"PCALWAYS_PIN2", &pin2);
+    ExitOnFailure(hr, "failed to get PIN confirmation");
+
+    WcaGetProperty(L"PCALWAYS_IS_UPGRADE", &isUpgrade);
+    if (isUpgrade != NULL && isUpgrade[0] != L'\0' && (pin == NULL || pin[0] == L'\0') && (pin2 == NULL || pin2[0] == L'\0')) {
+        // Upgrading with both boxes empty: keep the current PIN.
+        WcaSetProperty(L"PCALWAYS_PIN_VALID", L"1");
+        WcaSetProperty(L"PCALWAYS_PIN_ERROR", L"");
+    }
+    else if (!IsSixDigitPin(pin)) {
+        WcaSetProperty(L"PCALWAYS_PIN_VALID", L"");
+        WcaSetProperty(L"PCALWAYS_PIN_ERROR", L"The PIN must be exactly 6 digits.");
+    }
+    else if (wcscmp(pin, pin2) != 0) {
+        WcaSetProperty(L"PCALWAYS_PIN_VALID", L"");
+        WcaSetProperty(L"PCALWAYS_PIN_ERROR", L"The two PINs don't match.");
+    }
+    else {
+        WcaSetProperty(L"PCALWAYS_PIN_VALID", L"1");
+        WcaSetProperty(L"PCALWAYS_PIN_ERROR", L"");
+    }
+
+LExit:
+    ReleaseStr(isUpgrade);
+    ReleaseStr(pin);
+    ReleaseStr(pin2);
+    return WcaFinalize(ERROR_SUCCESS);
+}
+
+// Deferred (elevated), after the service is created and started.
+// CustomActionData: "<path to the app exe>|<PIN>". The PIN goes to
+// `<exe> --set-pin` on stdin, never on a command line, and is never logged.
+UINT __stdcall SetPin(__in MSIHANDLE hInstall)
+{
+    HRESULT hr = S_OK;
+    LPWSTR pwzData = NULL;
+    LPWSTR pwz = NULL;
+    LPWSTR data = NULL;
+    LPWSTR pin = NULL;
+    wchar_t cmd[MAX_PATH * 2] = { 0 };
+    char pinUtf8[16] = { 0 };
+    HANDLE stdinRead = NULL;
+    HANDLE stdinWrite = NULL;
+    PROCESS_INFORMATION pi = { 0 };
+    STARTUPINFOW si = { 0 };
+    SECURITY_ATTRIBUTES sa = { sizeof(SECURITY_ATTRIBUTES), NULL, TRUE };
+    DWORD exitCode = 1;
+    DWORD written = 0;
+
+    hr = WcaInitialize(hInstall, "SetPin");
+    ExitOnFailure(hr, "Failed to initialize");
+
+    hr = WcaGetProperty(L"CustomActionData", &pwzData);
+    ExitOnFailure(hr, "failed to get CustomActionData");
+    pwz = pwzData;
+    hr = WcaReadStringFromCaData(&pwz, &data);
+    ExitOnFailure(hr, "failed to read custom action data");
+
+    pin = wcschr(data, L'|');
+    if (pin == NULL) {
+        WcaLog(LOGMSG_STANDARD, "SetPin: no PIN given, skipped.");
+        goto LExit;
+    }
+    pin[0] = L'\0';
+    pin += 1;
+    if (!IsSixDigitPin(pin)) {
+        WcaLog(LOGMSG_STANDARD, "SetPin: the PIN is not 6 digits, skipped.");
+        goto LExit;
+    }
+    for (int i = 0; i < 6; i++) {
+        pinUtf8[i] = (char)pin[i];
+    }
+    pinUtf8[6] = '\r';
+    pinUtf8[7] = '\n';
+
+    hr = StringCchPrintfW(cmd, sizeof(cmd) / sizeof(cmd[0]), L"\"%ls\" --set-pin", data);
+    ExitOnFailure(hr, "Failed to compose the command");
+
+    if (!CreatePipe(&stdinRead, &stdinWrite, &sa, 0)) {
+        WcaLog(LOGMSG_STANDARD, "SetPin: CreatePipe failed (%d)", GetLastError());
+        goto LExit;
+    }
+    SetHandleInformation(stdinWrite, HANDLE_FLAG_INHERIT, 0);
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = stdinRead;
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    if (!CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        WcaLog(LOGMSG_STANDARD, "SetPin: failed to start the app (%d)", GetLastError());
+        goto LExit;
+    }
+    WriteFile(stdinWrite, pinUtf8, 8, &written, NULL);
+    CloseHandle(stdinWrite);
+    stdinWrite = NULL;
+
+    // The app waits up to 60 s for the service; allow a little more.
+    if (WaitForSingleObject(pi.hProcess, 90000) == WAIT_OBJECT_0) {
+        GetExitCodeProcess(pi.hProcess, &exitCode);
+    }
+    else {
+        TerminateProcess(pi.hProcess, 1);
+    }
+    WcaLog(LOGMSG_STANDARD, exitCode == 0 ? "SetPin: PIN set." : "SetPin: setting the PIN failed; the app will ask for one on first run.");
+
+LExit:
+    SecureZeroMemory(pinUtf8, sizeof(pinUtf8));
+    if (pin != NULL) {
+        SecureZeroMemory(pin, 6 * sizeof(wchar_t));
+    }
+    if (pi.hProcess) CloseHandle(pi.hProcess);
+    if (pi.hThread) CloseHandle(pi.hThread);
+    if (stdinRead) CloseHandle(stdinRead);
+    if (stdinWrite) CloseHandle(stdinWrite);
+    ReleaseStr(data);
+    ReleaseStr(pwzData);
+    return WcaFinalize(ERROR_SUCCESS);
+}
