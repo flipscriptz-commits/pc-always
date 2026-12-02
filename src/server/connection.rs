@@ -358,6 +358,15 @@ impl TerminalUserToken {
 /// PC Always: ids of authorized connections whose stream is not encrypted.
 pub static UNENCRYPTED_CONNS: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
 
+/// PC Always: closes these connections at once (a paired device was removed).
+pub fn pca_close_conns(conn_ids: &[i32]) {
+    for c in AUTHED_CONNS.lock().unwrap().iter() {
+        if conn_ids.contains(&c.conn_id) {
+            c.sender.send(Data::Close).ok();
+        }
+    }
+}
+
 /// PC Always: authorized remote-control connections that are not encrypted.
 pub fn unencrypted_remote_conn_count() -> usize {
     let unencrypted = UNENCRYPTED_CONNS.lock().unwrap().clone();
@@ -375,6 +384,8 @@ pub struct Connection {
     stream: super::Stream,
     server: super::ServerPtrWeak,
     hash: Hash,
+    /// PC Always: a pairing key made after a right PC PIN, sent once with the login response.
+    pca_new_pair_key: Option<Vec<u8>>,
     read_jobs: Vec<fs::TransferJob>,
     timer: crate::RustDeskInterval,
     file_timer: crate::RustDeskInterval,
@@ -566,6 +577,8 @@ impl Connection {
         let hash = Hash {
             salt,
             challenge: Config::get_auto_password(6),
+            // PC Always: shown in the PC PIN prompt ("Enter the PC PIN for jay-nuc").
+            pca_host_name: crate::common::hostname(),
             ..Default::default()
         };
         let (tx_from_cm_holder, mut rx_from_cm) = mpsc::unbounded_channel::<ipc::Data>();
@@ -593,6 +606,7 @@ impl Connection {
             require_2fa: crate::auth_2fa::get_2fa(None),
             awaiting_2fa: false,
             trusted_device: None,
+            pca_new_pair_key: None,
             // Defer display enumeration until login succeeds. Monitor login replaces this
             // with the primary index returned with the refreshed display snapshot.
             display_idx: 0,
@@ -2001,6 +2015,9 @@ impl Connection {
         #[allow(unused_mut)]
         let mut username = crate::platform::get_active_username();
         let mut res = LoginResponse::new();
+        if let Some(key) = self.pca_new_pair_key.take() {
+            res.pca_pair_key = key.into();
+        }
         let mut pi = PeerInfo {
             username: username.clone(),
             version: VERSION.to_owned(),
@@ -3141,6 +3158,32 @@ impl Connection {
                         .await;
                 }
                 return true;
+            } else if !lr.pca_pair_key.is_empty() {
+                // PC Always: a paired stick or computer. No PC PIN, and the PC PIN
+                // lockout does not apply; the per-IP limits still do.
+                let (failure, res) = self.check_failure(0).await;
+                if !res {
+                    return true;
+                }
+                match super::pairing::verify(&lr.pca_pair_key, &lr.pca_device_fp) {
+                    Some(paired_id) => {
+                        self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
+                        super::pairing::note_conn(self.inner.id(), &paired_id);
+                        self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
+                        if !self.begin_trusted_device().await {
+                            return false;
+                        }
+                        if !self.send_logon_response_and_keep_alive().await {
+                            return false;
+                        }
+                        self.try_start_cm(lr.my_id, lr.my_name, self.authorized);
+                    }
+                    None => {
+                        self.update_failure_with_scope(failure, false, 0, FailureScope::Default);
+                        // The device drops its key and asks for the PC PIN instead.
+                        self.send_login_error(super::pairing::ERR_PAIR_INVALID).await;
+                    }
+                }
             } else if self.is_recent_session(false) {
                 if !self.send_logon_response_and_keep_alive().await {
                     return false;
@@ -3188,6 +3231,16 @@ impl Connection {
                 } else {
                     super::pin_lockout::record_success();
                     self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
+                    if !lr.pca_pair_name.is_empty() && !lr.pca_device_fp.is_empty() {
+                        if self.stream.is_secured() {
+                            let (paired_id, key) =
+                                super::pairing::add(&lr.pca_pair_name, &lr.pca_device_fp);
+                            super::pairing::note_conn(self.inner.id(), &paired_id);
+                            self.pca_new_pair_key = Some(key);
+                        } else {
+                            log::warn!("Not pairing over an unencrypted connection");
+                        }
+                    }
                     if !self.begin_trusted_device().await {
                         return false;
                     }
@@ -5490,6 +5543,7 @@ impl Connection {
             return;
         }
         self.closed = true;
+        super::pairing::forget_conn(self.inner.id());
         #[cfg(windows)]
         self.privacy_preparation.take();
         // If voice A,B -> C, and A,B has voice call

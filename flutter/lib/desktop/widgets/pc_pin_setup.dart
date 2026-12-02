@@ -49,11 +49,11 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
   Future<void> _save() async {
     final pin = _pin.text, pin2 = _pin2.text;
     if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
-      setState(() => _error = 'The PIN must be exactly 6 digits.');
+      setState(() => _error = 'The PC PIN must be exactly 6 digits.');
       return;
     }
     if (pin != pin2) {
-      setState(() => _error = "The two PINs don't match.");
+      setState(() => _error = "The two PC PINs don't match.");
       return;
     }
     setState(() {
@@ -68,7 +68,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
       setState(() {
         _saving = false;
         _error =
-            "Couldn't save the PIN. Check that the PC Always service is running.";
+            "Couldn't save the PC PIN. Check that the PC Always service is running.";
       });
     }
   }
@@ -130,7 +130,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                 const Icon(Icons.lock_outline_rounded,
                     size: 30, color: PcColors.yellow),
                 const SizedBox(height: 10),
-                const Text('Choose a PIN',
+                const Text('Choose a PC PIN',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontFamily: kPcUiFont,
@@ -139,7 +139,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                         color: Colors.white)),
                 const SizedBox(height: 6),
                 const Text(
-                    'Anyone connecting to this PC will need this 6-digit PIN. '
+                    'Anyone connecting to this PC will need this 6-digit PC PIN. '
                     'You type it once on each PC or USB stick you connect from.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -148,7 +148,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                         height: 1.45,
                         color: Color(0xFFB4B4B4))),
                 const SizedBox(height: 20),
-                _field(_pin, 'PIN'),
+                _field(_pin, 'PC PIN'),
                 const SizedBox(height: 12),
                 _field(_pin2, 'Type it again', last: true),
                 SizedBox(
@@ -178,7 +178,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                           fontSize: 15,
                           fontWeight: FontWeight.w800),
                     ),
-                    child: Text(_saving ? 'Saving…' : 'Save PIN'),
+                    child: Text(_saving ? 'Saving…' : 'Save PC PIN'),
                   ),
                 ),
                 const SizedBox(height: 6),

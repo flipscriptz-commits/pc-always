@@ -2753,6 +2753,54 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
     return SyncReturn("".to_owned());
 }
 
+/// PC Always calls from the UI, through main_get_common (so no new bridge
+/// functions): the stick's Passcode, pairing keys and paired devices.
+fn pca_common(key: &str) -> Option<String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        use crate::pca_stick;
+        if key == "pca-stick-state" {
+            return Some(pca_stick::state_json());
+        }
+        if let Some(code) = key.strip_prefix("pca-stick-setup:") {
+            return Some(pca_stick::setup(code));
+        }
+        if let Some(code) = key.strip_prefix("pca-stick-unlock:") {
+            return Some(pca_stick::unlock(code));
+        }
+        if key == "pca-stick-reset" {
+            return Some(pca_stick::reset());
+        }
+        if let Some(id) = key.strip_prefix("pca-is-paired:") {
+            return Some(pca_stick::is_paired(id).to_string());
+        }
+        if let Some(id) = key.strip_prefix("pca-forget:") {
+            pca_stick::forget(id);
+            return Some("ok".to_owned());
+        }
+        if key == "pca-paired-devices" {
+            return Some(pca_ipc_get("pca-paired-devices").unwrap_or_else(|| "[]".to_owned()));
+        }
+        if let Some(id) = key.strip_prefix("pca-paired-remove:") {
+            return Some(match crate::ipc::set_config("pca-paired-remove", id.to_owned()) {
+                Ok(()) => "ok".to_owned(),
+                Err(e) => format!("error:{}", e),
+            });
+        }
+    }
+    let _ = key;
+    None
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn pca_ipc_get(name: &str) -> Option<String> {
+    let rt = hbb_common::tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()?;
+    rt.block_on(crate::ipc::get_config(name)).ok().flatten()
+}
+
 pub fn main_get_common(key: String) -> String {
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
@@ -2797,6 +2845,8 @@ pub fn main_get_common(key: String) -> String {
         };
         #[cfg(not(target_os = "linux"))]
         return String::new();
+    } else if let Some(v) = pca_common(&key) {
+        return v;
     } else if key == "permanent-password-set" {
         return ui_interface::is_permanent_password_set().to_string();
     } else if key == "local-permanent-password-set" {

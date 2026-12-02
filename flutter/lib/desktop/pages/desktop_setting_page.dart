@@ -1307,16 +1307,17 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
   }
 
   Widget pcPin(BuildContext context) {
-    return _Card(title: 'PIN', children: [
+    return _Card(title: 'PC PIN', children: [
       Align(
         alignment: Alignment.centerLeft,
         child: Text(
-            "Anyone connecting to this PC needs its 6-digit PIN. "
-            "After 5 wrong PINs, connecting is paused for 1 minute, "
-            "then twice as long after each wrong PIN, up to 1 hour.",
+            "Anyone connecting to this PC needs its 6-digit PC PIN. "
+            "After 5 wrong PC PINs, connecting is paused for 1 minute, "
+            "then twice as long after each wrong PC PIN, up to 1 hour. "
+            "Changing it unpairs all paired devices.",
             style: TextStyle(fontSize: 13, color: disabledTextColor(context, !locked))),
       ).marginOnly(left: _kContentHMargin, right: _kContentHMargin, bottom: 6),
-      _SubButton('Change PIN', () {
+      _SubButton('Change PC PIN', () {
         showDialog(
             context: context,
             builder: (ctx) => material.Dialog(
@@ -1332,7 +1333,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                       child: PcPinSetupPage(
                         onDone: () {
                           Navigator.of(ctx).pop();
-                          showToast('PIN changed');
+                          showToast('PC PIN changed');
                         },
                         onLater: () => Navigator.of(ctx).pop(),
                       ),

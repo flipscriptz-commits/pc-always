@@ -933,10 +933,10 @@ class FfiModel with ChangeNotifier {
     } else if (type == 'input-2fa') {
       enter2FaDialog(sessionId, dialogManager);
     } else if (type == 'input-password') {
-      pcPinPrompt(sessionId, dialogManager, notice: text ?? '');
+      pcPinPrompt(sessionId, dialogManager, text: text ?? '');
     } else if (type == 'pca-pin-locked') {
       pcPinLockedPrompt(sessionId, dialogManager,
-          secs: int.tryParse(text ?? '') ?? 60,
+          text: text ?? '',
           onRetry: () => reconnect(dialogManager, sessionId, false));
     } else if (type == 'terminal-admin-login' ||
         type == 'terminal-admin-login-request-approval') {

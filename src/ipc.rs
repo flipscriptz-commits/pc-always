@@ -1035,6 +1035,8 @@ async fn handle(data: Data, stream: &mut Connection) {
                     value = crate::audio_service::get_voice_call_input_device();
                 } else if name == "unlock-pin" {
                     value = Some(Config::get_unlock_pin());
+                } else if name == "pca-paired-devices" {
+                    value = Some(crate::server::pairing::list_json());
                 } else {
                     value = None;
                 }
@@ -1071,6 +1073,11 @@ async fn handle(data: Data, stream: &mut Connection) {
                                     false
                                 }
                             };
+                        // PC Always: a new PC PIN unpairs every device; each one
+                        // enters the new PC PIN once.
+                        if updated && affected {
+                            crate::server::pairing::remove_all();
+                        }
                     }
                     // Explicitly ACK/NACK permanent-password writes. This allows UIs/FFI to
                     // distinguish "accepted by daemon" vs "IPC send succeeded" without
@@ -1097,6 +1104,9 @@ async fn handle(data: Data, stream: &mut Connection) {
                     crate::audio_service::set_voice_call_input_device(Some(value), true);
                 } else if name == "unlock-pin" {
                     Config::set_unlock_pin(&value);
+                } else if name == "pca-paired-remove" {
+                    // A paired id, or "*" for all.
+                    crate::server::pairing::remove(&value);
                 } else {
                     return;
                 }
