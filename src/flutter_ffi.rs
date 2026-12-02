@@ -2794,11 +2794,8 @@ fn pca_common(key: &str) -> Option<String> {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn pca_ipc_get(name: &str) -> Option<String> {
-    let rt = hbb_common::tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .ok()?;
-    rt.block_on(crate::ipc::get_config(name)).ok().flatten()
+    // get_config runs its own runtime (#[tokio::main]).
+    crate::ipc::get_config(name).ok().flatten()
 }
 
 pub fn main_get_common(key: String) -> String {
