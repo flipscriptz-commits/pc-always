@@ -2960,7 +2960,14 @@ impl LoginConfigHandler {
         if !login_method.is_empty() && !self.set_login_method(login_method) {
             log::warn!("Failed to initialize login method: {}", login_method);
         }
-        let config = self.load_config();
+        let mut config = self.load_config();
+        // PC Always: every session starts fitted to the window, with scrollbars
+        // rather than panning when the mouse nears an edge. Saved PCs too.
+        if config.view_style != "adaptive" || config.scroll_style != "scrollbar" {
+            config.view_style = "adaptive".to_owned();
+            config.scroll_style = "scrollbar".to_owned();
+            config.store(&self.id);
+        }
         self.remember = !config.password.is_empty();
         self.config = config;
 
@@ -4521,6 +4528,19 @@ pub fn handle_login_error(
     err: &str,
     interface: &impl Interface,
 ) -> bool {
+    // PC Always PIN replies (see server/pin_lockout.rs). The PIN prompt shows
+    // these itself: tries left as a warning, a lock as a countdown.
+    if let Some(left) = err.strip_prefix("PCA_PIN_WRONG:") {
+        lc.write().unwrap().password = Default::default();
+        interface.msgbox("input-password", "Password Required", &format!("pca-wrong:{}", left), "");
+        return true;
+    }
+    if let Some(secs) = err.strip_prefix("PCA_PIN_LOCKED:") {
+        lc.write().unwrap().password = Default::default();
+        // The prompt counts down and reconnects; this connection is closed.
+        interface.msgbox("pca-pin-locked", "", secs, "");
+        return false;
+    }
     if err == LOGIN_MSG_PASSWORD_EMPTY {
         lc.write().unwrap().password = Default::default();
         interface.msgbox("input-password", "Password Required", "", "");

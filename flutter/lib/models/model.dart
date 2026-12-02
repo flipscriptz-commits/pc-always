@@ -10,6 +10,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_pin_prompt.dart';
+import 'package:flutter_hbb/utils/pc_auto_resolution.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
@@ -931,7 +933,11 @@ class FfiModel with ChangeNotifier {
     } else if (type == 'input-2fa') {
       enter2FaDialog(sessionId, dialogManager);
     } else if (type == 'input-password') {
-      enterPasswordDialog(sessionId, dialogManager);
+      pcPinPrompt(sessionId, dialogManager, notice: text ?? '');
+    } else if (type == 'pca-pin-locked') {
+      pcPinLockedPrompt(sessionId, dialogManager,
+          secs: int.tryParse(text ?? '') ?? 60,
+          onRetry: () => reconnect(dialogManager, sessionId, false));
     } else if (type == 'terminal-admin-login' ||
         type == 'terminal-admin-login-request-approval') {
       enterUserLoginDialog(sessionId, dialogManager, 'terminal-admin-login-tip',
@@ -1474,6 +1480,9 @@ class FfiModel with ChangeNotifier {
       _pi.features.privacyMode = features['privacy_mode'] == true;
       if (!isCache) {
         handleResolutions(peerId, evt["resolutions"]);
+        if (connType == ConnType.defaultConn) {
+          pcMatchLocalResolution(sessionId, _pi);
+        }
       }
       parent.target?.elevationModel.onPeerInfo(_pi);
     }
