@@ -466,6 +466,25 @@ pub fn get_online_state() -> i64 {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+/// PC Always portable mode (e.g. running from a USB stick): when a file named `portable`
+/// sits next to the executable, all settings, keys, logs and Saved PCs are kept in
+/// `<app name>-data\config` beside it instead of the user's AppData folder.
+#[cfg(windows)]
+pub fn portable_config_dir() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let exe = std::env::current_exe().ok()?;
+        let dir = exe.parent()?;
+        if !dir.join("portable").is_file() {
+            return None;
+        }
+        let mut path = dir.join(format!("{}-data", APP_NAME.read().unwrap()));
+        path.push("config");
+        Some(path)
+    })
+    .clone()
+}
+
 fn patch(path: PathBuf) -> PathBuf {
     if let Some(_tmp) = path.to_str() {
         #[cfg(windows)]
@@ -951,6 +970,11 @@ impl Config {
             let org = "".to_owned();
             #[cfg(target_os = "macos")]
             let org = ORG.read().unwrap().clone();
+            #[cfg(windows)]
+            if let Some(mut path) = portable_config_dir() {
+                path.push(p);
+                return path;
+            }
             // /var/root for root
             if let Some(project) =
                 directories_next::ProjectDirs::from("", &org, &APP_NAME.read().unwrap())

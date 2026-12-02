@@ -727,16 +727,24 @@ class _ConnectionPageState extends State<ConnectionPage>
     final home = Stack(
       children: [
         Center(
-          child: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildPcCodeField(context),
-                const SizedBox(height: 14),
-                PcConnectButton(onPressed: () => onConnect()),
-              ],
+          child: Transform.translate(
+            offset: const Offset(0, -kPcWindowCentreOffset),
+            child: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Same height as the code line below, so the field and the
+                  // Connect button stay exactly centred.
+                  const SizedBox(height: 18 + PcOwnCode.height),
+                  _buildPcCodeField(context),
+                  const SizedBox(height: 14),
+                  PcConnectButton(onPressed: () => onConnect()),
+                  const SizedBox(height: 18),
+                  const PcOwnCode(),
+                ],
+              ),
             ),
           ),
         ),
@@ -785,11 +793,11 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   Widget _buildPcCodeField(BuildContext context) {
     const help = TextSpan(children: [
-      TextSpan(text: 'Open PC Always on the PC you want to reach,\nthen choose '),
+      TextSpan(text: 'Open PC Always on the PC you want to reach.\nIts code is shown under the '),
       TextSpan(
-          text: 'Share this PC',
+          text: 'Connect',
           style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white)),
-      TextSpan(text: ' from the settings menu\nto see its code.'),
+      TextSpan(text: ' button,\nnext to "This PC\'s code".'),
     ]);
     return Column(
       mainAxisSize: MainAxisSize.min,

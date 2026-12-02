@@ -801,13 +801,13 @@ class _PcShareDialog extends StatelessWidget {
                             fontFamily: kPcUiFont,
                             fontWeight: FontWeight.w600),
                       ).copyWith(
-                        foregroundColor: MaterialStateProperty.resolveWith(
-                            (s) => s.contains(MaterialState.hovered)
+                        foregroundColor: WidgetStateProperty.resolveWith(
+                            (s) => s.contains(WidgetState.hovered)
                                 ? PcColors.yellow
                                 : Colors.white),
-                        side: MaterialStateProperty.resolveWith((s) =>
+                        side: WidgetStateProperty.resolveWith((s) =>
                             BorderSide(
-                                color: s.contains(MaterialState.hovered)
+                                color: s.contains(WidgetState.hovered)
                                     ? PcColors.yellow
                                     : PcColors.edge)),
                       ),
@@ -988,6 +988,72 @@ class PcAmbientGlow extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Centring: the home body sits under the 28px title bar and a 1px border, so its
+// centre is this much below the window's true centre.
+const double kPcWindowCentreOffset = (kDesktopRemoteTabBarHeight + 1) / 2;
+
+/// This PC's own code with a copy button, so someone else can enter it to connect.
+class PcOwnCode extends StatelessWidget {
+  const PcOwnCode({Key? key}) : super(key: key);
+
+  static const height = 26.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = gFFI.serverModel.serverId;
+    return SizedBox(
+      height: height,
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: id,
+        builder: (context, value, _) {
+          final code = value.text.trim();
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text("This PC's code",
+                  style: TextStyle(
+                      fontFamily: kPcUiFont,
+                      fontSize: 13,
+                      color: PcColors.muted)),
+              const SizedBox(width: 10),
+              SelectableText(code.isEmpty ? '…' : code,
+                  style: const TextStyle(
+                      fontFamily: kPcCodeFont,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 16 * .08,
+                      color: Colors.white)),
+              const SizedBox(width: 4),
+              Tooltip(
+                message: translate('Copy'),
+                child: GestureDetector(
+                  onTap: code.isEmpty
+                      ? null
+                      : () {
+                          Clipboard.setData(
+                              ClipboardData(text: code.replaceAll(' ', '')));
+                          showToast(translate('Copied'));
+                        },
+                  child: const SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Center(
+                        child: PcHoverIcon(
+                            icon: Icons.copy_rounded,
+                            size: 15,
+                            color: Color(0xFFCFCFCF))),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

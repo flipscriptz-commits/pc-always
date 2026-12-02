@@ -295,6 +295,26 @@ jobs:
           path: ./rustdesk
           if-no-files-found: error
 
+      # USB build: the app folder plus a "portable" marker file, so all settings and Saved PCs
+      # are kept in a PCAlways-data folder on the stick (see portable_config_dir in hbb_common).
+      - name: Build portable (USB) zip
+        shell: pwsh
+        run: |
+          $dir = "./portable/PC-Always"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item -Recurse -Path ./rustdesk/* -Destination $dir
+          Set-Content -Path "$dir/portable" -Value "PC Always portable mode: settings and Saved PCs are kept in the PCAlways-data folder next to this file. Delete this file to use the normal per-user settings." -Encoding utf8
+          New-Item -ItemType Directory -Force -Path ./SignOutput | Out-Null
+          Compress-Archive -Path ./portable/PC-Always -DestinationPath "./SignOutput/${{ env.FILE_PREFIX }}-${{ env.VERSION }}-portable-x86_64.zip"
+          Get-Item "./SignOutput/${{ env.FILE_PREFIX }}-${{ env.VERSION }}-portable-x86_64.zip"
+
+      - name: Upload portable (USB) zip
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: PC-Always-windows-x64-portable
+          path: ./SignOutput/${{ env.FILE_PREFIX }}-${{ env.VERSION }}-portable-x86_64.zip
+          if-no-files-found: error
+
       - name: Build single-file exe
         shell: bash
         run: |
