@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -647,7 +648,7 @@ class PcGearButton extends StatefulWidget {
       {Key? key,
       required this.onSettings,
       required this.onRecent,
-      required this.onShare,
+      this.onShare,
       this.onHelp,
       this.onOpen,
       this.open = false,
@@ -661,7 +662,8 @@ class PcGearButton extends StatefulWidget {
   final bool open;
   final VoidCallback onSettings;
   final VoidCallback onRecent;
-  final VoidCallback onShare;
+  /// Null on the USB stick copy: it cannot be shared (no service).
+  final VoidCallback? onShare;
   final VoidCallback? onHelp;
 
   /// Compact window: smaller, dimmer gear for the bottom bar.
@@ -708,20 +710,22 @@ class _PcGearButtonState extends State<PcGearButton> {
               value: 'help',
               height: 40,
               child: _PcMenuRow(icon: Icons.help_outline_rounded, label: 'Help')),
-        const PopupMenuDivider(height: 9),
-        const PopupMenuItem(
-          enabled: false,
-          height: 22,
-          child: Text('Need help?',
-              style: TextStyle(
-                  fontFamily: kPcUiFont, fontSize: 12, color: PcColors.muted)),
-        ),
-        const PopupMenuItem(
-            value: 'share',
-            height: 40,
-            child: _PcMenuRow(
-                icon: Icons.share_outlined,
-                label: 'Share this PC with someone you trust')),
+        if (widget.onShare != null) ...[
+          const PopupMenuDivider(height: 9),
+          const PopupMenuItem(
+            enabled: false,
+            height: 22,
+            child: Text('Need help?',
+                style: TextStyle(
+                    fontFamily: kPcUiFont, fontSize: 12, color: PcColors.muted)),
+          ),
+          const PopupMenuItem(
+              value: 'share',
+              height: 40,
+              child: _PcMenuRow(
+                  icon: Icons.share_outlined,
+                  label: 'Share this PC with someone you trust')),
+        ],
       ],
     );
     if (!mounted) return;
@@ -734,7 +738,7 @@ class _PcGearButtonState extends State<PcGearButton> {
         widget.onRecent();
         break;
       case 'share':
-        widget.onShare();
+        widget.onShare?.call();
         break;
       case 'help':
         widget.onHelp?.call();
@@ -1145,6 +1149,9 @@ class PcOwnCode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The USB stick copy only connects out: it has no code of its own.
+    // Same height kept so the home layout does not move.
+    if (pcIsPortable()) return const SizedBox(height: height);
     final id = gFFI.serverModel.serverId;
     final codeSize = compact ? 18.0 : 19.0;
     return SizedBox(
@@ -1312,7 +1319,7 @@ class PcSideMenu extends StatefulWidget {
     required this.onSettings,
     required this.onRecent,
     required this.onHelp,
-    required this.onShare,
+    this.onShare,
     this.onPaired,
     this.width = 260,
     this.bottomInset = 0,
@@ -1323,7 +1330,8 @@ class PcSideMenu extends StatefulWidget {
   final VoidCallback onSettings;
   final VoidCallback onRecent;
   final VoidCallback onHelp;
-  final VoidCallback onShare;
+  /// Null on the USB stick copy: it cannot be shared (no service).
+  final VoidCallback? onShare;
 
   /// Home PC only: "Paired devices".
   final VoidCallback? onPaired;
@@ -1419,20 +1427,22 @@ class _PcSideMenuState extends State<PcSideMenu>
                   if (widget.onPaired != null)
                     _item(Icons.usb_rounded, 'Paired devices', widget.onPaired!),
                   _item(Icons.help_outline_rounded, 'Help', widget.onHelp),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-                    child: Divider(height: 1, color: PcColors.edge),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(12, 4, 12, 2),
-                    child: Text('Need help?',
-                        style: TextStyle(
-                            fontFamily: kPcUiFont,
-                            fontSize: 12,
-                            color: PcColors.muted)),
-                  ),
-                  _item(Icons.share_outlined,
-                      'Share this PC with someone you trust', widget.onShare),
+                  if (widget.onShare != null) ...[
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                      child: Divider(height: 1, color: PcColors.edge),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(12, 4, 12, 2),
+                      child: Text('Need help?',
+                          style: TextStyle(
+                              fontFamily: kPcUiFont,
+                              fontSize: 12,
+                              color: PcColors.muted)),
+                    ),
+                    _item(Icons.share_outlined,
+                        'Share this PC with someone you trust', widget.onShare!),
+                  ],
                 ],
               ),
             ),

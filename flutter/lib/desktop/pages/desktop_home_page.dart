@@ -154,7 +154,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 ? () => showPcPairedDevices(context)
                 : null,
             onHelp: () => _showHelp.value = true,
-            onShare: () => showPcShareDialog(context),
+            onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
           )),
     );
   }
@@ -266,7 +266,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                             small: true,
                             onSettings: DesktopTabPage.onAddSetting,
                             onRecent: () => _showPeers.value = true,
-                            onShare: () => showPcShareDialog(context),
+                            onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
                             onHelp: () => _showHelp.value = true,
                             onOpen: () => _showMenu.value = !_showMenu.value,
                             open: _showMenu.value,
@@ -294,7 +294,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             Obx(() => PcGearButton(
                   onSettings: DesktopTabPage.onAddSetting,
                   onRecent: () => _showPeers.value = true,
-                  onShare: () => showPcShareDialog(context),
+                  onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
                   onHelp: () => _showHelp.value = true,
                   onOpen: () => _showMenu.value = true,
                   open: _showMenu.value,

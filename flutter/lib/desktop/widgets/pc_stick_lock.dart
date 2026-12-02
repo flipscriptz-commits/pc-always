@@ -15,6 +15,13 @@ import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_code_card.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
+bool? _pcPortable;
+
+/// Running from a USB stick (the portable build). It only connects out: no
+/// PC PIN, no Share, no "This PC's code"; the stick's Passcode instead.
+bool pcIsPortable() => _pcPortable ??=
+    bind.mainGetCommonSync(key: 'pca-portable') == 'true';
+
 /// "none" (not a stick), "setup", "locked" or "unlocked", and seconds locked.
 Future<(String, int)> pcStickState() async {
   try {

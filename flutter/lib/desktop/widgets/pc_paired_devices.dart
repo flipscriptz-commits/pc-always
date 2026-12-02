@@ -7,10 +7,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
 /// Only a home PC (installed, accepts connections) has paired devices.
-bool pcHasPairedDevices() => bind.mainIsInstalled() && !bind.isOutgoingOnly();
+bool pcHasPairedDevices() =>
+    !pcIsPortable() && bind.mainIsInstalled() && !bind.isOutgoingOnly();
 
 void showPcPairedDevices(BuildContext context) {
   showDialog(context: context, builder: (_) => const _PcPairedDevices());
