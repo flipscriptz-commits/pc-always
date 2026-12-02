@@ -225,7 +225,9 @@ jobs:
 
       - name: Build PC Always
         run: |
-          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          # The output is also kept in build.log, so a failure's errors can be shown below.
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           mv ./flutter/build/windows/x64/runner/Release ./rustdesk
 
           function Get-WithRetry($Uri, $OutFile) {
@@ -262,6 +264,34 @@ jobs:
           } catch {
               Write-Host "Ignore the printer driver error."
           }
+
+      # Logs need a GitHub sign-in to read; annotations do not. On a failed build,
+      # post the compiler errors (with their file and line) as annotations.
+      - name: Show build errors
+        if: failure()
+        shell: python
+        run: |
+          import os, re
+          if not os.path.exists("build.log"):
+              raise SystemExit(0)
+          lines = open("build.log", encoding="utf-8", errors="replace").read().splitlines()
+          errs = []
+          for i, l in enumerate(lines):
+              t = l.strip()
+              if re.match(r"^error(\[E\d+\])?:", t) or re.search(r"\.dart\(\d+,\d+\): error", t):
+                  loc = ""
+                  for n in lines[i + 1:i + 4]:
+                      if "-->" in n:
+                          loc = n.strip()
+                          break
+                  errs.append((t + " " + loc).strip())
+          errs = list(dict.fromkeys(errs))[:40]
+          for k in range(0, len(errs), 4):
+              msg = "%0A".join(e.replace("%", "%25") for e in errs[k:k + 4])
+              print("::error title=Build error::" + msg)
+          if not errs:
+              tail = "%0A".join(x.strip().replace("%", "%25") for x in lines[-25:])
+              print("::error title=Build error::" + tail[:3000])
 
       # Runner.res (compiled from flutter/windows/runner/Runner.rc) gives the single-file exe
       # its version info, as in the official workflow.
