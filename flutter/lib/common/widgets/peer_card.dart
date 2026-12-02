@@ -945,6 +945,45 @@ abstract class BasePeerCard extends StatelessWidget {
     );
   }
 
+  /// PC Always: forget a saved PC: its pairing key and its saved entry.
+  @protected
+  MenuEntryBase<String> _pcaForgetAction(String id) {
+    return MenuEntryButton<String>(
+      childBuilder: (TextStyle? style) => Row(
+        children: [
+          Text(
+            'Forget this PC',
+            style: style?.copyWith(color: Colors.red),
+          ),
+          Expanded(
+              child: Align(
+            alignment: Alignment.centerRight,
+            child: Transform.scale(
+              scale: 0.8,
+              child: Icon(Icons.link_off_rounded, color: Colors.red),
+            ),
+          ).marginOnly(right: 4)),
+        ],
+      ),
+      proc: () {
+        final name = peer.alias.isNotEmpty
+            ? peer.alias
+            : (peer.hostname.isNotEmpty ? peer.hostname : formatID(peer.id));
+        onSubmit() async {
+          await bind.mainGetCommon(key: 'pca-forget:$id');
+          bind.mainLoadRecentPeers();
+          showToast('Forgot $name');
+        }
+
+        deleteConfirmDialog(onSubmit,
+            'Forget "$name"? It is removed from your saved PCs, and you will '
+            'need its PC PIN to connect again.');
+      },
+      padding: menuPadding,
+      dismissOnClicked: true,
+    );
+  }
+
   @protected
   MenuEntryBase<String> _unrememberPasswordAction(String id) {
     return MenuEntryButton<String>(
@@ -1099,7 +1138,8 @@ class RecentPeerCard extends BasePeerCard {
     }
 
     menuItems.add(MenuEntryDivider());
-    menuItems.add(_removeAction(peer.id));
+    // PC Always: "Forget this PC" removes the saved PC and its pairing key.
+    menuItems.add(_pcaForgetAction(peer.id));
     return menuItems;
   }
 

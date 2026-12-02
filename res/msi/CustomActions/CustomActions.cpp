@@ -1139,7 +1139,7 @@ UINT __stdcall ValidatePin(__in MSIHANDLE hInstall)
     }
     else if (!IsSixDigitPin(pin)) {
         WcaSetProperty(L"PCALWAYS_PIN_VALID", L"");
-        WcaSetProperty(L"PCALWAYS_PIN_ERROR", L"The PIN must be exactly 6 digits.");
+        WcaSetProperty(L"PCALWAYS_PIN_ERROR", L"The PC PIN must be exactly 6 digits.");
     }
     else if (wcscmp(pin, pin2) != 0) {
         WcaSetProperty(L"PCALWAYS_PIN_VALID", L"");

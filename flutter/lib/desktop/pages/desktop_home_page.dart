@@ -15,6 +15,8 @@ import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_help_page.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_paired_devices.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart';
 import 'package:flutter_hbb/utils/pc_session_security.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -98,6 +100,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     if (!_pinLater) _needPin.value = need;
   }
 
+  /// USB stick: nothing shows until the stick's Passcode is entered (or
+  /// chosen the first time). On an installed copy this closes at once.
+  final RxBool _stickLocked = true.obs;
+
+  Widget buildPcStickGate() {
+    return Obx(() => _stickLocked.value
+        ? Positioned.fill(
+            child: PcStickGate(onUnlocked: () {
+              _stickLocked.value = false;
+              // Saved PCs can be read now.
+              bind.mainLoadRecentPeers();
+            }),
+          )
+        : const SizedBox.shrink());
+  }
+
   Widget buildPcPinSetup() {
     return Obx(() => _needPin.value
         ? Positioned.fill(
@@ -132,6 +150,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             bottomInset: compact ? kPcCompactBottomBar : 0,
             onSettings: DesktopTabPage.onAddSetting,
             onRecent: () => _showPeers.value = true,
+            onPaired: pcHasPairedDevices()
+                ? () => showPcPairedDevices(context)
+                : null,
             onHelp: () => _showHelp.value = true,
             onShare: () => showPcShareDialog(context),
           )),
@@ -189,6 +210,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           buildPcSideMenu(context, constraints, compact: false),
           buildPcHelpView(),
           buildPcPinSetup(),
+          buildPcStickGate(),
         ],
       ),
       ),
@@ -255,6 +277,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         buildPcSideMenu(context, constraints, compact: true),
         buildPcHelpView(),
         buildPcPinSetup(),
+        buildPcStickGate(),
       ],
     );
   }

@@ -275,6 +275,10 @@ pub struct PeerConfig {
     pub password: Vec<u8>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub trusted_device_v2: String,
+    /// PC Always: the peer id, kept inside encrypted (.pca) files, whose names
+    /// do not show it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pca_id: String,
     #[serde(default, deserialize_with = "deserialize_size")]
     pub size: Size,
     #[serde(default, deserialize_with = "deserialize_size")]
@@ -403,6 +407,7 @@ impl Default for PeerConfig {
         Self {
             password: Default::default(),
             trusted_device_v2: Default::default(),
+            pca_id: Default::default(),
             size: Default::default(),
             size_ft: Default::default(),
             size_pf: Default::default(),
@@ -691,10 +696,91 @@ fn keep_encrypted_storage_if_plaintext_unchanged(plain: &str, stored: &str) -> S
     encrypt_str_or_original(plain, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN)
 }
 
+// ---------------------------------------------------------------------------
+// PC Always: saved PCs on a USB stick are encrypted with a key from the stick's
+// Passcode. While a key is set, each saved PC is a `peers/<hash>.pca` file:
+// the name does not show the PC's code, and the content is sealed with
+// secretbox. With no key set, those files cannot be read or written at all.
+
+lazy_static::lazy_static! {
+    static ref PCA_PEER_KEY: RwLock<Option<[u8; 32]>> = RwLock::new(None);
+}
+pub const PCA_PEER_EXT: &str = "pca";
+const PCA_MAGIC: &[u8] = b"PCA1";
+
+/// Sets (or clears, with None) the key for encrypted saved PCs.
+pub fn pca_set_peer_key(key: Option<[u8; 32]>) {
+    *PCA_PEER_KEY.write().unwrap() = key;
+}
+
+pub fn pca_peer_key() -> Option<[u8; 32]> {
+    *PCA_PEER_KEY.read().unwrap()
+}
+
+fn pca_is_encrypted_path(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()) == Some(PCA_PEER_EXT)
+}
+
+pub fn pca_seal(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
+    use sodiumoxide::crypto::secretbox;
+    let nonce = secretbox::gen_nonce();
+    let mut out = PCA_MAGIC.to_vec();
+    out.extend_from_slice(&nonce.0);
+    out.extend(secretbox::seal(plain, &nonce, &secretbox::Key(*key)));
+    out
+}
+
+pub fn pca_open(key: &[u8; 32], data: &[u8]) -> Option<Vec<u8>> {
+    use sodiumoxide::crypto::secretbox;
+    let rest = data.strip_prefix(PCA_MAGIC)?;
+    if rest.len() < secretbox::NONCEBYTES {
+        return None;
+    }
+    let nonce = secretbox::Nonce::from_slice(&rest[..secretbox::NONCEBYTES])?;
+    secretbox::open(&rest[secretbox::NONCEBYTES..], &nonce, &secretbox::Key(*key)).ok()
+}
+
+/// confy::load_path, which also reads encrypted (.pca) files.
+fn pca_load_path<T: serde::Serialize + serde::de::DeserializeOwned + Default>(
+    path: &std::path::Path,
+) -> Result<T, confy::ConfyError> {
+    if !pca_is_encrypted_path(path) {
+        return confy::load_path(path);
+    }
+    let bad = |why: &str| {
+        confy::ConfyError::ReadConfigurationFileError(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            why.to_owned(),
+        ))
+    };
+    let data = fs::read(path).map_err(confy::ConfyError::GeneralLoadError)?;
+    let key = pca_peer_key().ok_or_else(|| bad("stick locked"))?;
+    let plain = pca_open(&key, &data).ok_or_else(|| bad("cannot decrypt"))?;
+    let text = String::from_utf8(plain).map_err(|_| bad("not text"))?;
+    toml::from_str(&text).map_err(|_| bad("bad data"))
+}
+
+fn pca_store_encrypted<T: serde::Serialize>(
+    path: &std::path::Path,
+    cfg: T,
+) -> crate::ResultType<()> {
+    let key = pca_peer_key().ok_or_else(|| anyhow!("stick locked: not saving"))?;
+    let text = toml::to_string(&cfg)?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, pca_seal(&key, text.as_bytes()))?;
+    Ok(())
+}
+
+fn pca_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
 fn try_load_path<T: serde::Serialize + serde::de::DeserializeOwned + Default>(
     path: PathBuf,
 ) -> crate::ResultType<T> {
-    match confy::load_path(path) {
+    match pca_load_path(&path) {
         Ok(config) => Ok(config),
         Err(confy::ConfyError::GeneralLoadError(error))
             if error.kind() == std::io::ErrorKind::NotFound =>
@@ -709,7 +795,7 @@ fn try_load_path<T: serde::Serialize + serde::de::DeserializeOwned + Default>(
 fn try_load_path_for_store<T: serde::Serialize + serde::de::DeserializeOwned + Default>(
     path: PathBuf,
 ) -> crate::ResultType<T> {
-    match confy::load_path(path) {
+    match pca_load_path(&path) {
         Ok(config) => Ok(config),
         Err(error)
             if matches!(&error, confy::ConfyError::BadTomlData(_))
@@ -752,6 +838,9 @@ pub fn load_path<T: serde::Serialize + serde::de::DeserializeOwned + Default + s
 
 #[inline]
 pub fn store_path<T: serde::Serialize>(path: PathBuf, cfg: T) -> crate::ResultType<()> {
+    if pca_is_encrypted_path(&path) {
+        return pca_store_encrypted(&path, cfg);
+    }
     #[cfg(not(windows))]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1839,7 +1928,7 @@ static PEER_CONFIG_WRITE_LOCK: Mutex<()> = Mutex::new(());
 impl PeerConfig {
     pub fn load(id: &str) -> PeerConfig {
         let _lock = CONFIG.read().unwrap();
-        match confy::load_path(Self::path(id)) {
+        match pca_load_path::<PeerConfig>(&Self::path(id)) {
             Ok(config) => {
                 let mut config: PeerConfig = config;
                 let mut store = false;
@@ -1881,6 +1970,9 @@ impl PeerConfig {
 
     fn store_(&self, id: &str) {
         let mut config = self.clone();
+        if pca_peer_key().is_some() {
+            config.pca_id = id.to_owned();
+        }
         config.password =
             encrypt_vec_or_original(&config.password, PASSWORD_ENC_VERSION, ENCRYPT_MAX_LEN);
         for opt in ["rdp_password", "os-username", "os-password"] {
@@ -1933,6 +2025,15 @@ impl PeerConfig {
     }
 
     fn path(id: &str) -> PathBuf {
+        if let Some(key) = pca_peer_key() {
+            use sha2::{Digest, Sha256};
+            let mut h = Sha256::new();
+            h.update(b"pca-peer-name");
+            h.update(key);
+            h.update(id.as_bytes());
+            let name = format!("{}.{}", &pca_hex(&h.finalize())[..32], PCA_PEER_EXT);
+            return Config::path([PEERS, name.as_str()].iter().collect::<PathBuf>());
+        }
         //If the id contains invalid chars, encode it
         let forbidden_paths = Regex::new(r".*[<>:/\\|\?\*].*");
         let path: PathBuf;
@@ -1960,6 +2061,9 @@ impl PeerConfig {
     pub fn get_vec_id_modified_time_path(
         id_filters: &Option<Vec<String>>,
     ) -> Vec<(String, SystemTime, PathBuf)> {
+        if pca_peer_key().is_some() {
+            return Self::pca_vec_id_modified_time_path(id_filters);
+        }
         if let Ok(peers) = Config::path(PEERS).read_dir() {
             let mut vec_id_modified_time_path = peers
                 .into_iter()
@@ -2007,6 +2111,83 @@ impl PeerConfig {
             vec_id_modified_time_path
         } else {
             vec![]
+        }
+    }
+
+    /// Saved PCs while the stick is unlocked: the encrypted files that open
+    /// with the current key. Others (another key, damaged) are left alone.
+    fn pca_vec_id_modified_time_path(
+        id_filters: &Option<Vec<String>>,
+    ) -> Vec<(String, SystemTime, PathBuf)> {
+        let Ok(dir) = Config::path(PEERS).read_dir() else {
+            return vec![];
+        };
+        let mut v: Vec<_> = dir
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_file() && pca_is_encrypted_path(p))
+            .filter_map(|p| {
+                let c: PeerConfig = pca_load_path(&p).ok()?;
+                if c.pca_id.is_empty() {
+                    return None;
+                }
+                Some((c.pca_id, p))
+            })
+            .filter(|(id, _)| id_filters.as_ref().map_or(true, |f| f.contains(id)))
+            .map(|(id, p)| {
+                let t = crate::get_modified_time(&p);
+                (id, t, p)
+            })
+            .collect();
+        v.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+        v
+    }
+
+    /// Turns plain saved PCs (`peers/*.toml`) into encrypted ones. Call right
+    /// after setting the key, e.g. when a Passcode is first chosen.
+    pub fn pca_encrypt_plain_peers() {
+        if pca_peer_key().is_none() {
+            return;
+        }
+        let Ok(dir) = Config::path(PEERS).read_dir() else {
+            return;
+        };
+        for p in dir.filter_map(|e| e.ok().map(|e| e.path())) {
+            if p.extension().and_then(|e| e.to_str()) != Some("toml") {
+                continue;
+            }
+            let stem = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_owned();
+            let id = if let Some(enc) = stem.strip_prefix("base64_") {
+                String::from_utf8_lossy(
+                    &base64::decode(enc, base64::Variant::Original).unwrap_or_default(),
+                )
+                .into_owned()
+            } else {
+                stem
+            };
+            match confy::load_path::<PeerConfig>(&p) {
+                Ok(c) if !id.is_empty() => {
+                    c.store(&id);
+                    if Self::path(&id).exists() {
+                        fs::remove_file(&p).ok();
+                    }
+                }
+                _ => log::warn!("Could not move saved PC file {:?} to encrypted storage", p),
+            }
+        }
+    }
+
+    /// Deletes every encrypted saved PC (used when a stick is reset).
+    pub fn pca_remove_encrypted_peers() {
+        if let Ok(dir) = Config::path(PEERS).read_dir() {
+            for p in dir.filter_map(|e| e.ok().map(|e| e.path())) {
+                if pca_is_encrypted_path(&p) {
+                    fs::remove_file(&p).ok();
+                }
+            }
         }
     }
 
@@ -2088,7 +2269,9 @@ impl PeerConfig {
             .iter()
             .map(|(id, t, p)| {
                 let c = PeerConfig::load(&id);
-                if c.info.platform.is_empty() {
+                // PC Always: never delete an encrypted file just because it
+                // did not open.
+                if c.info.platform.is_empty() && !pca_is_encrypted_path(p) {
                     fs::remove_file(p).ok();
                 }
                 (id.clone(), t.clone(), c)

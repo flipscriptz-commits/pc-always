@@ -16,7 +16,7 @@ pub fn is_valid_pin(pin: &str) -> bool {
 /// service starts, so it retries until the service answers.
 pub fn set_pin_from_setup(pin: &str) -> ResultType<()> {
     if !is_valid_pin(pin) {
-        bail!("The PIN must be exactly 6 digits");
+        bail!("The PC PIN must be exactly 6 digits");
     }
     let mut last_err = None;
     for _ in 0..SERVICE_WAIT_SECS {
@@ -33,8 +33,8 @@ pub fn set_pin_from_setup(pin: &str) -> ResultType<()> {
         }
     }
     match last_err {
-        Some(err) => bail!("Could not set the PIN: {err}"),
-        None => bail!("Could not set the PIN"),
+        Some(err) => bail!("Could not set the PC PIN: {err}"),
+        None => bail!("Could not set the PC PIN"),
     }
 }
 

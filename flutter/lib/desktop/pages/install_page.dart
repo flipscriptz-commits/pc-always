@@ -245,9 +245,9 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                 child: Row(children: [
                   Expanded(
                     child: Text(
-                        'Choose a 6-digit PIN. Anyone connecting to this PC will need it.'),
+                        'Choose a 6-digit PC PIN. Anyone connecting to this PC will need it.'),
                   ),
-                  _pinField(pinController, 'PIN').marginOnly(left: 10),
+                  _pinField(pinController, 'PC PIN').marginOnly(left: 10),
                   _pinField(pin2Controller, 'Type it again')
                       .marginOnly(left: 10),
                 ]),

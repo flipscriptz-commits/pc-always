@@ -3688,7 +3688,9 @@ impl LoginConfigHandler {
         config.info = serde;
         let password = self.password.clone();
         let password0 = config.password.clone();
-        let remember = self.remember;
+        // PC Always: never keep the PC PIN (pairing keys replace it); this also
+        // clears any password an older build saved.
+        let remember = false;
         let hash = self.hash.clone();
         if remember && !self.skips_saved_password() {
             // remember is true: use PeerConfig password or ui login
@@ -3882,6 +3884,20 @@ impl LoginConfigHandler {
         };
         if self.skips_saved_password() {
             lr.password.clear();
+        }
+        // PC Always: a paired device logs in with its key. Otherwise, with the PC
+        // PIN and "Remember" ticked, it asks the home PC to pair it.
+        if let Some(key) = pca_key_for(&self.id) {
+            let (fp, _, _) = pca_device();
+            lr.password.clear();
+            lr.pca_pair_key = key.into();
+            lr.pca_device_fp = fp.into();
+        } else if self.remember && !lr.password.is_empty() {
+            let (fp, name, _) = pca_device();
+            if !fp.is_empty() {
+                lr.pca_device_fp = fp.into();
+                lr.pca_pair_name = name;
+            }
         }
         match self.conn_type {
             ConnType::FILE_TRANSFER => lr.set_file_transfer(FileTransfer {
@@ -4521,6 +4537,53 @@ lazy_static::lazy_static! {
     };
 }
 
+// ---------------------------------------------------------------------------
+// PC Always: pairing keys and the PC PIN prompt.
+
+/// The saved pairing key for this home PC (USB stick or installed copy).
+pub fn pca_key_for(peer_id: &str) -> Option<Vec<u8>> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return crate::pca_stick::key_for(peer_id);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = peer_id;
+        None
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn pca_device() -> (Vec<u8>, String, &'static str) {
+    let place = if crate::pca_stick::is_stick() { "stick" } else { "computer" };
+    (crate::pca_stick::device_fp(), crate::pca_stick::device_name(), place)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn pca_device() -> (Vec<u8>, String, &'static str) {
+    (vec![], String::new(), "")
+}
+
+/// The home PC's name for the PC PIN prompt: from the home PC itself, or as
+/// saved from an earlier session.
+fn pca_host_name(lc: &LoginConfigHandler) -> String {
+    if !lc.hash.pca_host_name.is_empty() {
+        lc.hash.pca_host_name.clone()
+    } else {
+        lc.config.info.hostname.clone()
+    }
+}
+
+/// Text for the "input-password" message: JSON the PC PIN prompt reads.
+/// `notice`: "", "wrong:<tries left>" or "unpaired".
+fn pca_pin_prompt_text(lc: &LoginConfigHandler, notice: &str) -> String {
+    serde_json::json!({
+        "pca": 1,
+        "notice": notice,
+        "host": pca_host_name(lc),
+        "remember": pca_device().2,
+    })
+    .to_string()
+}
+
 /// Handle login error.
 /// Return true if the password is wrong, return false if there's an actual error.
 pub fn handle_login_error(
@@ -4532,18 +4595,36 @@ pub fn handle_login_error(
     // these itself: tries left as a warning, a lock as a countdown.
     if let Some(left) = err.strip_prefix("PCA_PIN_WRONG:") {
         lc.write().unwrap().password = Default::default();
-        interface.msgbox("input-password", "Password Required", &format!("pca-wrong:{}", left), "");
+        let text = pca_pin_prompt_text(&lc.read().unwrap(), &format!("wrong:{}", left));
+        interface.msgbox("input-password", "Password Required", &text, "");
         return true;
     }
     if let Some(secs) = err.strip_prefix("PCA_PIN_LOCKED:") {
         lc.write().unwrap().password = Default::default();
         // The prompt counts down and reconnects; this connection is closed.
-        interface.msgbox("pca-pin-locked", "", secs, "");
+        let text = serde_json::json!({
+            "secs": secs.parse::<u64>().unwrap_or(60),
+            "host": pca_host_name(&lc.read().unwrap()),
+        })
+        .to_string();
+        interface.msgbox("pca-pin-locked", "", &text, "");
         return false;
+    }
+    if err == "PCA_PAIR_INVALID" {
+        // Removed on the home PC, its PC PIN changed, or it was reinstalled:
+        // drop the key and pair again with the PC PIN.
+        let id = lc.read().unwrap().id.clone();
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        crate::pca_stick::drop_key(&id);
+        lc.write().unwrap().password = Default::default();
+        let text = pca_pin_prompt_text(&lc.read().unwrap(), "unpaired");
+        interface.msgbox("input-password", "Password Required", &text, "");
+        return true;
     }
     if err == LOGIN_MSG_PASSWORD_EMPTY {
         lc.write().unwrap().password = Default::default();
-        interface.msgbox("input-password", "Password Required", "", "");
+        let text = pca_pin_prompt_text(&lc.read().unwrap(), "");
+        interface.msgbox("input-password", "Password Required", &text, "");
         true
     } else if err == LOGIN_MSG_PASSWORD_WRONG {
         lc.write().unwrap().password = Default::default();
@@ -4787,8 +4868,11 @@ pub async fn handle_hash(
 
     let password = if password.is_empty() {
         // login without password, the remote side can click accept
-        if !request_approval {
-            interface.msgbox("input-password", "Password Required", "", "");
+        // PC Always: a paired device sends its key instead (see create_login_msg).
+        let paired = pca_key_for(&lc.read().unwrap().id).is_some();
+        if !request_approval && !paired {
+            let text = pca_pin_prompt_text(&lc.read().unwrap(), "");
+            interface.msgbox("input-password", "Password Required", &text, "");
         }
         Vec::new()
     } else {

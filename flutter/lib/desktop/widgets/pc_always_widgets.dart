@@ -866,7 +866,7 @@ class _PcShareDialog extends StatelessWidget {
                       showOneTime
                           ? 'Give someone these two so they can connect to this PC.'
                           : "Give someone this code so they can connect to this PC. "
-                              "They'll also need your PIN.",
+                              "They'll also need your PC PIN.",
                       style: TextStyle(
                           fontFamily: kPcUiFont,
                           fontSize: 13,
@@ -941,7 +941,7 @@ class _PcPinNote extends StatelessWidget {
         SizedBox(width: 10),
         Expanded(
           child: Text(
-              "They'll need your PIN too. Tell them yourself; "
+              "They'll need your PC PIN too. Tell them yourself; "
               "it's never shown here.",
               style: TextStyle(
                   fontFamily: kPcUiFont,
@@ -1313,6 +1313,7 @@ class PcSideMenu extends StatefulWidget {
     required this.onRecent,
     required this.onHelp,
     required this.onShare,
+    this.onPaired,
     this.width = 260,
     this.bottomInset = 0,
   }) : super(key: key);
@@ -1323,6 +1324,9 @@ class PcSideMenu extends StatefulWidget {
   final VoidCallback onRecent;
   final VoidCallback onHelp;
   final VoidCallback onShare;
+
+  /// Home PC only: "Paired devices".
+  final VoidCallback? onPaired;
   final double width;
 
   /// Space left free at the bottom (compact mode keeps its bottom bar visible).
@@ -1412,6 +1416,8 @@ class _PcSideMenuState extends State<PcSideMenu>
                   _item(Icons.settings_outlined, translate('Settings'),
                       widget.onSettings),
                   _item(Icons.history, 'Recent & saved PCs', widget.onRecent),
+                  if (widget.onPaired != null)
+                    _item(Icons.usb_rounded, 'Paired devices', widget.onPaired!),
                   _item(Icons.help_outline_rounded, 'Help', widget.onHelp),
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 6, horizontal: 6),

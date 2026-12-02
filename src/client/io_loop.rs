@@ -1742,7 +1742,9 @@ impl<T: InvokeUiSession> Remote<T> {
                         return false;
                     }
                 }
-                Some(message::Union::LoginResponse(lr)) => match self
+                Some(message::Union::LoginResponse(lr)) => {
+                let pca_new_key = lr.pca_pair_key.clone();
+                match self
                     .trusted_device
                     .respond(lr, &self.handler)
                     .await
@@ -1754,6 +1756,11 @@ impl<T: InvokeUiSession> Remote<T> {
                         }
                     }
                     Some(login_response::Union::PeerInfo(pi)) => {
+                        // PC Always: paired after a right PC PIN; keep the key.
+                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        if !pca_new_key.is_empty() {
+                            crate::pca_stick::save_key(&self.handler.get_id(), &pca_new_key);
+                        }
                         let peer_version = pi.version.clone();
                         let peer_platform = pi.platform.clone();
                         self.set_peer_info(&pi);
@@ -1823,7 +1830,8 @@ impl<T: InvokeUiSession> Remote<T> {
                         self.is_connected = true;
                     }
                     _ => {}
-                },
+                }
+                }
                 Some(message::Union::CursorData(cd)) if self.dedupes_cursors() => {
                     self.set_cursor_data_by_content(cd);
                 }

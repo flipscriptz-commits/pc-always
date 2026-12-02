@@ -86,6 +86,10 @@ message LoginRequest {
   string avatar = 17;
   bytes trusted_device_v2_token = 18;
   bool trusted_device_v2_supported = 19;
+  // PC Always pairing (see src/server/pairing.rs).
+  bytes pca_pair_key = 40;    // a saved pairing key: log in without the PC PIN
+  bytes pca_device_fp = 41;   // fingerprint of this stick or computer
+  string pca_pair_name = 42;  // sent with the PC PIN: pair this device under this name
 }
 
 message Terminal {
@@ -152,6 +156,8 @@ message LoginResponse {
   bool enable_trusted_devices = 3;
   bool trusted_device_v2_supported = 4;
   bytes trusted_device_v2_token = 5;
+  // PC Always: a new pairing key, sent once, after a right PC PIN.
+  bytes pca_pair_key = 40;
 }
 
 message TouchScaleUpdate {
@@ -333,6 +339,8 @@ message CursorPosition {
 message Hash {
   string salt = 1;
   string challenge = 2;
+  // PC Always: the home PC's name, shown in the PC PIN prompt.
+  string pca_host_name = 40;
 }
 
 enum ClipboardFormat {
