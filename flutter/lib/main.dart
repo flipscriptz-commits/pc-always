@@ -155,6 +155,14 @@ void runMainApp(bool startService) async {
   windowManager.waitUntilReadyToShow(windowOptions, () async {
     // Restore the location of the main window before window hide or show.
     await restoreWindowPosition(WindowType.Main);
+    if (!bind.isIncomingOnly()) {
+      // PC Always: open at a compact 900 x 600 (keeping the saved position) and
+      // never shrink below a size where the home layout fits.
+      await windowManager.setMinimumSize(const Size(760, 540));
+      if (!await windowManager.isMaximized()) {
+        await windowManager.setSize(const Size(900, 600));
+      }
+    }
     // Check the startup argument, if we successfully handle the argument, we keep the main window hidden.
     final handledByUniLinks = await initUniLinks();
     debugPrint("handled by uni links: $handledByUniLinks");

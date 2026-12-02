@@ -900,23 +900,23 @@ class _PopupSubMenuItemState<T> extends State<_PopupSubMenuItem<T>> {
           child: TextButton(
             onPressed: widget.enabled.value ? _openSubmenu : null,
             style: ButtonStyle(
-              shape: const MaterialStatePropertyAll(RoundedRectangleBorder()),
-              backgroundColor: MaterialStateProperty.resolveWith((states) =>
-                  !states.contains(MaterialState.disabled) &&
+              shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
+              backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                  !states.contains(WidgetState.disabled) &&
                           (_submenuOpen ||
-                              states.contains(MaterialState.hovered) ||
-                              states.contains(MaterialState.focused) ||
-                              states.contains(MaterialState.pressed))
+                              states.contains(WidgetState.hovered) ||
+                              states.contains(WidgetState.focused) ||
+                              states.contains(WidgetState.pressed))
                       ? highlight
                       : Colors.transparent),
-              overlayColor: const MaterialStatePropertyAll(Colors.transparent),
+              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
             ),
             // Retain the old spacing, with one focus stop and one hover highlight.
             child: ExcludeFocus(
               child: TextButton(
                 onPressed: widget.enabled.value ? _openSubmenu : null,
                 style: const ButtonStyle(
-                  overlayColor: MaterialStatePropertyAll(Colors.transparent),
+                  overlayColor: WidgetStatePropertyAll(Colors.transparent),
                   splashFactory: NoSplash.splashFactory,
                 ),
                 child: Container(

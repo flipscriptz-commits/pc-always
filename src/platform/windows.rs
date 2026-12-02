@@ -661,6 +661,10 @@ extern "system" {
 
 #[tokio::main(flavor = "current_thread")]
 async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
+    if Config::get_option("stop-service") == "Y" {
+        log::info!("Service started; clearing leftover stop-service option");
+        Config::set_option("stop-service".into(), "".into());
+    }
     let event_handler = move |control_event| -> ServiceControlHandlerResult {
         log::info!("Got service control event: {:?}", control_event);
         match control_event {
@@ -1670,6 +1674,8 @@ pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> Res
     if get_windows_installer_state(&installed_subkey)? == Some(true) {
         bail!("Cannot install the EXE package over an existing MSI installation");
     }
+    // Installing always sets up the auto-start service (no manual "Start service" step).
+    Config::set_option("stop-service".into(), "".into());
     let uninstall_str = get_uninstall(false, false)?;
     let mut path = path.trim_end_matches('\\').to_owned();
     let (subkey, _path, start_menu, exe) = get_default_install_info();

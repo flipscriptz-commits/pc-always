@@ -88,7 +88,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           Positioned.fill(
             child: Center(
               child: Transform.translate(
-                offset: const Offset(0, -92),
+                offset: const Offset(0, -92 - kPcWindowCentreOffset),
                 child: const PcAmbientGlow(),
               ),
             ),
@@ -1194,7 +1194,7 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
             close();
           },
           buttonStyle: ButtonStyle(
-              backgroundColor: MaterialStatePropertyAll(Colors.red)),
+              backgroundColor: WidgetStatePropertyAll(Colors.red)),
         );
         final okButton = dialogButton(
           "OK",
