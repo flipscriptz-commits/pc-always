@@ -11,6 +11,14 @@
 
 		<Property Id="LAUNCH_TRAY_APP" Value="Y" />
 
+		<!-- PC Always PIN. Hidden: never written to the installer log. PCALWAYS_PIN is
+		     Secure so it reaches the elevated install step (and can be passed on the
+		     command line for silent installs). -->
+		<Property Id="PCALWAYS_PIN" Hidden="yes" Secure="yes" />
+		<Property Id="PCALWAYS_PIN2" Hidden="yes" />
+		<Property Id="SetPin" Hidden="yes" />
+		<SetProperty Id="PCALWAYS_IS_UPGRADE" Value="1" After="FindRelatedProducts" Sequence="ui" Condition="WIX_UPGRADE_DETECTED OR OLD_VERSION_FOUND" />
+
 		<!--
 		Support entries shown when clicking "Click here for support information"
 		in Control Panel's Add/Remove Programs https://learn.microsoft.com/en-us/windows/win32/msi/property-reference

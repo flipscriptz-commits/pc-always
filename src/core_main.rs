@@ -454,6 +454,25 @@ pub fn core_main() -> Option<CoreMainAction> {
                 }
             }
             return None;
+        } else if args[0] == "--set-pin" {
+            // PC Always setup (MSI): the 6-digit PIN is read from stdin so it never
+            // shows up in a command line. Exit code 0 only when it was applied.
+            if crate::platform::is_installed() && is_root() {
+                let mut pin = String::new();
+                let _ = std::io::stdin().read_line(&mut pin);
+                match crate::pc_always::set_pin_from_setup(pin.trim()) {
+                    Ok(()) => {
+                        println!("Done!");
+                        return None;
+                    }
+                    Err(err) => {
+                        println!("{err}");
+                        std::process::exit(1);
+                    }
+                }
+            }
+            println!("Installation and administrative privileges required!");
+            std::process::exit(1);
         } else if args[0] == "--set-unlock-pin" {
             if config::Config::is_disable_unlock_pin() {
                 println!("Unlock PIN is disabled!");

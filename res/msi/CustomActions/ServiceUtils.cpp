@@ -49,6 +49,27 @@ bool MyCreateServiceW(LPCWSTR serviceName, LPCWSTR displayName, LPCWSTR binaryPa
         WcaLog(LOGMSG_STANDARD, "Service installed successfully\n");
     }
 
+    // PC Always: restart the service if it stops (5 s, 5 s, then 30 s; the
+    // failure count resets after a day), including when it exits with an error.
+    SC_ACTION actions[3] = {
+        { SC_ACTION_RESTART, 5000 },
+        { SC_ACTION_RESTART, 5000 },
+        { SC_ACTION_RESTART, 30000 },
+    };
+    SERVICE_FAILURE_ACTIONSW failureActions = { 0 };
+    failureActions.dwResetPeriod = 86400;
+    failureActions.cActions = 3;
+    failureActions.lpsaActions = actions;
+    if (!ChangeServiceConfig2W(schService, SERVICE_CONFIG_FAILURE_ACTIONS, &failureActions))
+    {
+        WcaLog(LOGMSG_STANDARD, "Setting service recovery actions failed (%d)\n", GetLastError());
+    }
+    SERVICE_FAILURE_ACTIONS_FLAG failureFlag = { TRUE };
+    if (!ChangeServiceConfig2W(schService, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, &failureFlag))
+    {
+        WcaLog(LOGMSG_STANDARD, "Setting service recovery flag failed (%d)\n", GetLastError());
+    }
+
     CloseServiceHandle(schService);
     CloseServiceHandle(schSCManager);
     return true;
