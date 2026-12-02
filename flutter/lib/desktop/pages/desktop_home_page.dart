@@ -15,6 +15,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_help_page.dart';
+import 'package:flutter_hbb/utils/pc_session_security.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -81,6 +82,35 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// PC Always help page, opened from the gear menu.
   final RxBool _showHelp = false.obs;
 
+  /// Gear menu panel (slides in from the right).
+  final RxBool _showMenu = false.obs;
+
+  /// Right-hand menu panel. In the full layout it stays clear of "This PC's
+  /// code" (centred, about 310px wide); in compact mode it stops above the
+  /// bottom bar.
+  Widget buildPcSideMenu(BuildContext context, BoxConstraints c,
+      {required bool compact}) {
+    final double width;
+    if (compact) {
+      width = c.maxWidth - 24 < 260 ? c.maxWidth - 24 : 260;
+    } else {
+      final room = c.maxWidth / 2 - 155 - 12;
+      width = room < 260 ? (room < 150 ? 150 : room) : 260;
+    }
+    return Positioned.fill(
+      child: Obx(() => PcSideMenu(
+            open: _showMenu.value,
+            onClose: () => _showMenu.value = false,
+            width: width,
+            bottomInset: compact ? kPcCompactBottomBar : 0,
+            onSettings: DesktopTabPage.onAddSetting,
+            onRecent: () => _showPeers.value = true,
+            onHelp: () => _showHelp.value = true,
+            onShare: () => showPcShareDialog(context),
+          )),
+    );
+  }
+
   /// Bottom-right logo size (1 = the original header logo).
   static const double _pcCornerLogoScale = .63;
 
@@ -94,8 +124,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       color: PcColors.bg,
       child: LayoutBuilder(
         builder: (context, constraints) => pcIsCompact(constraints)
-            ? buildPcCompactHome(context)
+            ? buildPcCompactHome(context, constraints)
             : Stack(
+        // Fill the body: the show/hide slots below are plain (non-positioned)
+        // children when hidden, which would otherwise shrink the stack to 0x0.
+        fit: StackFit.expand,
         children: [
           const Positioned.fill(child: PcWindowDragArea()),
           // Ambient glow, centred just above the code field.
@@ -126,6 +159,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                   child: const IgnorePointer(
                       child: PcAlwaysLogo(scale: _pcCornerLogoScale)),
                 )),
+          buildPcSideMenu(context, constraints, compact: false),
           buildPcHelpView(),
         ],
       ),
@@ -142,8 +176,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   /// Small window: no logo; code field and Connect centred; this PC's code,
   /// a status dot and a small gear along the bottom.
-  Widget buildPcCompactHome(BuildContext context) {
+  Widget buildPcCompactHome(BuildContext context, BoxConstraints constraints) {
     return Stack(
+      fit: StackFit.expand,
       children: [
         const Positioned.fill(child: PcWindowDragArea()),
         Positioned.fill(
@@ -177,16 +212,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                     const PcStatusDot(),
                     const SizedBox(width: 6),
                     if (!bind.isDisableSettings())
-                      PcGearButton(
-                        small: true,
-                        onSettings: DesktopTabPage.onAddSetting,
-                        onRecent: () => _showPeers.value = true,
-                        onShare: () => showPcShareDialog(context),
-                        onHelp: () => _showHelp.value = true,
-                      ),
+                      Obx(() => PcGearButton(
+                            small: true,
+                            onSettings: DesktopTabPage.onAddSetting,
+                            onRecent: () => _showPeers.value = true,
+                            onShare: () => showPcShareDialog(context),
+                            onHelp: () => _showHelp.value = true,
+                            onOpen: () => _showMenu.value = !_showMenu.value,
+                            open: _showMenu.value,
+                          )),
                   ],
                 ),
               )),
+        buildPcSideMenu(context, constraints, compact: true),
         buildPcHelpView(),
       ],
     );
@@ -201,12 +239,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         children: [
           const Spacer(),
           if (!bind.isDisableSettings())
-            PcGearButton(
-              onSettings: DesktopTabPage.onAddSetting,
-              onRecent: () => _showPeers.value = true,
-              onShare: () => showPcShareDialog(context),
-              onHelp: () => _showHelp.value = true,
-            ),
+            Obx(() => PcGearButton(
+                  onSettings: DesktopTabPage.onAddSetting,
+                  onRecent: () => _showPeers.value = true,
+                  onShare: () => showPcShareDialog(context),
+                  onHelp: () => _showHelp.value = true,
+                  onOpen: () => _showMenu.value = true,
+                  open: _showMenu.value,
+                )),
         ],
       ),
     );
@@ -973,6 +1013,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             (await window_size.getScreenList()).map(screenToMap).toList());
       } else if (call.method == kWindowActionRebuild) {
         reloadCurrentWindow();
+      } else if (call.method == kPcWindowEventSessionSecure) {
+        pcOnSessionSecure(call.arguments);
       } else if (call.method == kWindowEventShow) {
         await rustDeskWinManager.registerActiveWindow(call.arguments["id"]);
       } else if (call.method == kWindowEventHide) {

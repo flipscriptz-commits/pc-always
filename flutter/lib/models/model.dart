@@ -28,6 +28,7 @@ import 'package:flutter_hbb/models/desktop_render_texture.dart';
 import 'package:flutter_hbb/models/terminal_model.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
+import 'package:flutter_hbb/utils/pc_session_security.dart';
 import 'package:flutter_hbb/utils/http_service.dart' as http;
 import 'package:tuple/tuple.dart';
 import 'package:image/image.dart' as img2;
@@ -106,6 +107,9 @@ class CachedPeerData {
 
 class FfiModel with ChangeNotifier {
   CachedPeerData cachedPeerData = CachedPeerData();
+
+  /// PC Always: peer whose encryption state was reported to the main window.
+  String? _pcReportedPeer;
   PeerInfo _pi = PeerInfo();
   int? lastUserDisplay;
   int? pendingMonitorRestore;
@@ -253,6 +257,11 @@ class FfiModel with ChangeNotifier {
     _cancelPendingMonitorRestore();
     _secure = null;
     _direct = null;
+    final reportedPeer = _pcReportedPeer;
+    if (reportedPeer != null) {
+      pcReportSessionSecure(reportedPeer, null);
+      _pcReportedPeer = null;
+    }
     _inputBlocked = false;
     _timer?.cancel();
     _timer = null;
@@ -271,6 +280,9 @@ class FfiModel with ChangeNotifier {
     cachedPeerData.streamType = streamType;
     _secure = secure;
     _direct = direct;
+    // PC Always: the home screen's status line shows the real encryption state.
+    pcReportSessionSecure(peerId, secure);
+    _pcReportedPeer = peerId;
     try {
       var connectionType = ConnectionTypeState.find(peerId);
       connectionType.setSecure(secure);

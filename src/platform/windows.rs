@@ -1865,7 +1865,8 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
         debug,
         "install",
     )?;
-    run_after_run_cmds(silent);
+    // "nolaunch": the user unticked "Launch ... when done" (the tray still starts).
+    run_after_run_cmds(silent || options.contains("nolaunch"));
     Ok(())
 }
 

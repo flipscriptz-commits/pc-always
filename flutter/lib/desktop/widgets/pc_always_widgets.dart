@@ -13,6 +13,7 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
+import 'package:flutter_hbb/utils/pc_session_security.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -506,19 +507,26 @@ class _PcConnectButtonState extends State<PcConnectButton>
   }
 
   @override
+  /// Fixed, compact width; the button sits centred under the code field.
+  static const _width = 130.0;
+
+  @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
+    return Center(
+      child: AnimatedContainer(
       duration: const Duration(milliseconds: 200),
-      height: widget.compact ? 48 : 58,
+      width: _width,
+      height: widget.compact ? 44 : 50,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(widget.compact ? 13 : 16),
+        borderRadius: BorderRadius.circular(widget.compact ? 12 : 14),
+        // Hover: a thin ring and a soft glow.
         boxShadow: _hover && !widget.compact
             ? const [
-                BoxShadow(color: Color(0x1FFFD500), spreadRadius: 4),
+                BoxShadow(color: Color(0x33FFD500), spreadRadius: 1.5),
                 BoxShadow(
-                    color: Color(0x61FFD500),
-                    blurRadius: 30,
-                    offset: Offset(0, 8)),
+                    color: Color(0x40FFD500),
+                    blurRadius: 20,
+                    offset: Offset(0, 6)),
               ]
             : const [],
       ),
@@ -529,28 +537,33 @@ class _PcConnectButtonState extends State<PcConnectButton>
           backgroundColor: PcColors.yellow,
           foregroundColor: PcColors.ink,
           elevation: 0,
-          minimumSize: Size.fromHeight(widget.compact ? 48 : 58),
+          minimumSize: Size(_width, widget.compact ? 44 : 50),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(widget.compact ? 13 : 16)),
+              borderRadius: BorderRadius.circular(widget.compact ? 12 : 14)),
           textStyle: TextStyle(
               fontFamily: kPcUiFont,
-              fontSize: widget.compact ? 16 : 18,
+              fontSize: widget.compact ? 15 : 17,
               fontWeight: FontWeight.w800),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            AnimatedBuilder(
-              animation: _ripple,
-              builder: (context, _) => CustomPaint(
-                size: const Size(24, 19),
-                painter: _SignalIconPainter(_hover ? _ripple.value : null),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedBuilder(
+                animation: _ripple,
+                builder: (context, _) => CustomPaint(
+                  size: const Size(22, 17.5),
+                  painter: _SignalIconPainter(_hover ? _ripple.value : null),
+                ),
               ),
-            ),
-            const SizedBox(width: 13),
-            Text(translate('Connect')),
-          ],
+              const SizedBox(width: 8),
+              Text(translate('Connect')),
+            ],
+          ),
         ),
+      ),
       ),
     );
   }
@@ -636,8 +649,16 @@ class PcGearButton extends StatefulWidget {
       required this.onRecent,
       required this.onShare,
       this.onHelp,
+      this.onOpen,
+      this.open = false,
       this.small = false})
       : super(key: key);
+
+  /// When set, tapping the gear calls this (the side panel) instead of the pop-up menu.
+  final VoidCallback? onOpen;
+
+  /// Highlights the gear while the side panel is open.
+  final bool open;
   final VoidCallback onSettings;
   final VoidCallback onRecent;
   final VoidCallback onShare;
@@ -727,7 +748,7 @@ class _PcGearButtonState extends State<PcGearButton> {
       builder: (context) => Tooltip(
         message: translate('Settings'),
         child: GestureDetector(
-          onTap: () => _showMenu(context),
+          onTap: widget.onOpen ?? () => _showMenu(context),
           child: SizedBox(
             width: widget.small ? 28 : 40,
             height: widget.small ? 28 : 40,
@@ -736,7 +757,7 @@ class _PcGearButtonState extends State<PcGearButton> {
                   icon: Icons.settings_outlined,
                   size: widget.small ? 17 : 24,
                   color: widget.small ? const Color(0xFF6E6E6E) : PcColors.grey,
-                  active: _open),
+                  active: _open || widget.open),
             ),
           ),
         ),
@@ -914,7 +935,6 @@ class _PcStatusCornerState extends State<PcStatusCorner>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulse = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 900));
-  bool _sessionWindowOpen = false;
   bool _wasActive = false;
 
   @override
@@ -931,14 +951,8 @@ class _PcStatusCornerState extends State<PcStatusCorner>
     super.dispose();
   }
 
-  // Outgoing sessions (remote desktop, file transfer, ...) open in their own windows.
-  Future<void> _onWindowsChanged() async {
-    final open =
-        rustDeskWinManager.getActiveWindows().any((id) => id != kMainWindowId);
-    if (mounted && open != _sessionWindowOpen) {
-      setState(() => _sessionWindowOpen = open);
-    }
-  }
+  // Sessions this PC opens run in their own windows; forget them once closed.
+  Future<void> _onWindowsChanged() async => pcPurgeClosedSessions();
 
   @override
   Widget build(BuildContext context) {
@@ -948,8 +962,10 @@ class _PcStatusCornerState extends State<PcStatusCorner>
       final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
           Get.find<RxBool>(tag: 'stop-service').value;
       final status = stateGlobal.svcStatus.value;
-      final incoming = stateGlobal.videoConnCount.value > 0;
-      final active = !stopped && (incoming || _sessionWindowOpen);
+      // Yellow only while live connections are really encrypted; a warning if not.
+      final link = pcLinkState();
+      final active = !stopped && link == PcLinkState.encrypted;
+      final unencrypted = !stopped && link == PcLinkState.notEncrypted;
       if (active && !_wasActive && !_reduceMotion(context)) {
         // Start the one-off pulse after this frame; starting it during build is not allowed.
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1009,10 +1025,15 @@ class _PcStatusCornerState extends State<PcStatusCorner>
               return Transform.scale(scale: scale, child: child);
             },
             child: TweenAnimationBuilder<Color?>(
-              tween: ColorTween(end: active ? PcColors.yellow : PcColors.grey),
+              tween: ColorTween(
+                  end: unencrypted
+                      ? kColorWarn
+                      : (active ? PcColors.yellow : PcColors.grey)),
               duration: const Duration(milliseconds: 300),
               builder: (context, color, _) => Icon(
-                Icons.lock_outline_rounded,
+                unencrypted
+                    ? Icons.lock_open_rounded
+                    : Icons.lock_outline_rounded,
                 size: 14,
                 color: color,
                 shadows: active
@@ -1026,7 +1047,13 @@ class _PcStatusCornerState extends State<PcStatusCorner>
             ),
           ),
           const SizedBox(width: 6),
-          Text(active ? 'Encrypted connection' : 'Encrypted', style: textStyle),
+          Text(
+              unencrypted
+                  ? 'Not encrypted'
+                  : (active ? 'Encrypted connection' : 'Encrypted'),
+              style: unencrypted
+                  ? textStyle.copyWith(color: kColorWarn)
+                  : textStyle),
         ],
       );
     });
@@ -1173,7 +1200,6 @@ class PcStatusDot extends StatefulWidget {
 }
 
 class _PcStatusDotState extends State<PcStatusDot> {
-  bool _sessionWindowOpen = false;
 
   @override
   void initState() {
@@ -1188,13 +1214,7 @@ class _PcStatusDotState extends State<PcStatusDot> {
     super.dispose();
   }
 
-  Future<void> _onWindowsChanged() async {
-    final open =
-        rustDeskWinManager.getActiveWindows().any((id) => id != kMainWindowId);
-    if (mounted && open != _sessionWindowOpen) {
-      setState(() => _sessionWindowOpen = open);
-    }
-  }
+  Future<void> _onWindowsChanged() async => pcPurgeClosedSessions();
 
   @override
   Widget build(BuildContext context) {
@@ -1202,8 +1222,9 @@ class _PcStatusDotState extends State<PcStatusDot> {
       final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
           Get.find<RxBool>(tag: 'stop-service').value;
       final status = stateGlobal.svcStatus.value;
-      final active = !stopped &&
-          (stateGlobal.videoConnCount.value > 0 || _sessionWindowOpen);
+      final link = pcLinkState();
+      final active = !stopped && link == PcLinkState.encrypted;
+      final unencrypted = !stopped && link == PcLinkState.notEncrypted;
       final Color dot;
       final String label;
       if (stopped) {
@@ -1221,7 +1242,7 @@ class _PcStatusDotState extends State<PcStatusDot> {
       }
       return Tooltip(
         message:
-            '$label  \u00b7  ${active ? 'Encrypted connection' : 'Encrypted'}',
+            '$label  \u00b7  ${unencrypted ? 'Not encrypted' : (active ? 'Encrypted connection' : 'Encrypted')}',
         textStyle: const TextStyle(
             fontFamily: kPcUiFont, fontSize: 12, color: Color(0xFFD4D4D8)),
         decoration: BoxDecoration(
@@ -1236,11 +1257,235 @@ class _PcStatusDotState extends State<PcStatusDot> {
             child: Container(
               width: 7,
               height: 7,
-              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                  color: unencrypted ? kColorWarn : dot, shape: BoxShape.circle),
             ),
           ),
         ),
       );
     });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Gear menu as a panel that slides in from the right edge of the window.
+// Closes on a click outside it or on Esc.
+
+class PcSideMenu extends StatefulWidget {
+  const PcSideMenu({
+    Key? key,
+    required this.open,
+    required this.onClose,
+    required this.onSettings,
+    required this.onRecent,
+    required this.onHelp,
+    required this.onShare,
+    this.width = 260,
+    this.bottomInset = 0,
+  }) : super(key: key);
+
+  final bool open;
+  final VoidCallback onClose;
+  final VoidCallback onSettings;
+  final VoidCallback onRecent;
+  final VoidCallback onHelp;
+  final VoidCallback onShare;
+  final double width;
+
+  /// Space left free at the bottom (compact mode keeps its bottom bar visible).
+  final double bottomInset;
+
+  @override
+  State<PcSideMenu> createState() => _PcSideMenuState();
+}
+
+class _PcSideMenuState extends State<PcSideMenu>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 220))
+    ..value = widget.open ? 1 : 0;
+
+  @override
+  void didUpdateWidget(PcSideMenu old) {
+    super.didUpdateWidget(old);
+    if (widget.open != old.open) {
+      // Plays even with Windows animation effects off: the slide is short and
+      // shows where the menu came from.
+      if (widget.open) {
+        _c.forward();
+      } else {
+        _c.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _run(VoidCallback action) {
+    widget.onClose();
+    action();
+  }
+
+  Widget _item(IconData icon, String label, VoidCallback onTap) {
+    return _PcPanelItem(icon: icon, label: label, onTap: () => _run(onTap));
+  }
+
+  Widget _panel() {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF111111),
+        border: Border(left: BorderSide(color: PcColors.edge)),
+        boxShadow: [
+          BoxShadow(color: Color(0x99000000), blurRadius: 30, offset: Offset(-6, 0))
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 8, 8),
+            child: Row(children: [
+              const Text('Menu',
+                  style: TextStyle(
+                      fontFamily: kPcUiFont,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white)),
+              const Spacer(),
+              Tooltip(
+                message: translate('Close'),
+                child: GestureDetector(
+                  onTap: widget.onClose,
+                  child: const SizedBox(
+                    width: 32,
+                    height: 32,
+                    child: Center(
+                        child: PcHoverIcon(icon: Icons.close_rounded, size: 18)),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _item(Icons.settings_outlined, translate('Settings'),
+                      widget.onSettings),
+                  _item(Icons.history, 'Recent & saved PCs', widget.onRecent),
+                  _item(Icons.help_outline_rounded, 'Help', widget.onHelp),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                    child: Divider(height: 1, color: PcColors.edge),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(12, 4, 12, 2),
+                    child: Text('Need help?',
+                        style: TextStyle(
+                            fontFamily: kPcUiFont,
+                            fontSize: 12,
+                            color: PcColors.muted)),
+                  ),
+                  _item(Icons.share_outlined,
+                      'Share this PC with someone you trust', widget.onShare),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        final t = Curves.easeOutCubic.transform(_c.value);
+        if (_c.value == 0) return const SizedBox.shrink();
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): widget.onClose
+          },
+          child: Focus(
+            autofocus: true,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Outside click closes the panel (no dimming, so nothing is hidden).
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onClose,
+                  ),
+                ),
+                Positioned(
+                  top: 0,
+                  bottom: widget.bottomInset,
+                  right: -widget.width * (1 - t),
+                  width: widget.width,
+                  child: _panel(),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PcPanelItem extends StatefulWidget {
+  const _PcPanelItem(
+      {required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_PcPanelItem> createState() => _PcPanelItemState();
+}
+
+class _PcPanelItemState extends State<_PcPanelItem> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _hover ? PcColors.yellow : PcColors.text;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            color: _hover ? const Color(0xFF181818) : null,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(children: [
+            Icon(widget.icon, size: 17, color: color),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Text(widget.label,
+                  style: TextStyle(
+                      fontFamily: kPcUiFont,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      color: color)),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 }
