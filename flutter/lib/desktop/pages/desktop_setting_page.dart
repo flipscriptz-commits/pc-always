@@ -5,6 +5,9 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/material.dart' as material;
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/common/widgets/setting_widgets.dart';
@@ -1045,7 +1048,9 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
               block: locked,
               child: Column(children: [
                 permissions(context),
-                password(context),
+                // PC Always: PIN only. The one-time / permanent password and
+                // accept-mode choices are hidden from normal users.
+                pcPin(context),
                 _Card(title: '2FA', children: [tfa()]),
                 if (!isChangeIdDisabled())
                   _Card(title: 'ID', children: [changeId()]),
@@ -1301,6 +1306,45 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     return tmpWrapper();
   }
 
+  Widget pcPin(BuildContext context) {
+    return _Card(title: 'PIN', children: [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+            "Anyone connecting to this PC needs its 6-digit PIN. "
+            "After 5 wrong PINs, connecting is paused for 1 minute, "
+            "then twice as long after each wrong PIN, up to 1 hour.",
+            style: TextStyle(fontSize: 13, color: disabledTextColor(context, !locked))),
+      ).marginOnly(left: _kContentHMargin, right: _kContentHMargin, bottom: 6),
+      _SubButton('Change PIN', () {
+        showDialog(
+            context: context,
+            builder: (ctx) => material.Dialog(
+                  backgroundColor: PcColors.bg,
+                  shape: RoundedRectangleBorder(
+                      side: const BorderSide(color: PcColors.edge),
+                      borderRadius: BorderRadius.circular(16)),
+                  child: SizedBox(
+                    width: 380,
+                    height: 460,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: PcPinSetupPage(
+                        onDone: () {
+                          Navigator.of(ctx).pop();
+                          showToast('PIN changed');
+                        },
+                        onLater: () => Navigator.of(ctx).pop(),
+                      ),
+                    ),
+                  ),
+                ));
+      }, !locked),
+    ]);
+  }
+
+  // Unused in PC Always (see pcPin); kept to ease upstream merges.
+  // ignore: unused_element
   Widget password(BuildContext context) {
     return ChangeNotifierProvider.value(
         value: gFFI.serverModel,

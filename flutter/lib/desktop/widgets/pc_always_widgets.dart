@@ -862,17 +862,22 @@ class _PcShareDialog extends StatelessWidget {
                           fontWeight: FontWeight.w800,
                           color: Colors.white)),
                   const SizedBox(height: 4),
-                  const Text(
-                      'Give someone these two so they can connect to this PC.',
+                  Text(
+                      showOneTime
+                          ? 'Give someone these two so they can connect to this PC.'
+                          : "Give someone this code so they can connect to this PC. "
+                              "They'll also need your PIN.",
                       style: TextStyle(
                           fontFamily: kPcUiFont,
                           fontSize: 13,
                           color: PcColors.muted)),
                   const SizedBox(height: 20),
-                  _field('Your ID', model.serverId.text, [
+                  _field("This PC's code", model.serverId.text, [
                     _action(Icons.copy_rounded, translate('Copy'),
                         () => _copy(model.serverId.text)),
                   ]),
+                  if (!showOneTime) const _PcPinNote(),
+                  if (showOneTime)
                   _field('One-time password',
                       showOneTime ? model.serverPasswd.text : '-', [
                     if (showOneTime)
@@ -917,6 +922,34 @@ class _PcShareDialog extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PcPinNote extends StatelessWidget {
+  const _PcPinNote();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+          color: PcColors.input, borderRadius: BorderRadius.circular(12)),
+      child: const Row(children: [
+        Icon(Icons.lock_outline_rounded, size: 18, color: PcColors.yellow),
+        SizedBox(width: 10),
+        Expanded(
+          child: Text(
+              "They'll need your PIN too. Tell them yourself; "
+              "it's never shown here.",
+              style: TextStyle(
+                  fontFamily: kPcUiFont,
+                  fontSize: 13,
+                  height: 1.4,
+                  color: PcColors.text)),
+        ),
+      ]),
     );
   }
 }

@@ -3147,6 +3147,18 @@ impl Connection {
                 }
                 self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), self.authorized);
             } else if lr.password.is_empty() {
+                // PC Always: say so straight away while PINs are locked, rather than
+                // asking for a PIN that would be refused. Click-to-accept still works.
+                let locked = if password::approve_mode() == ApproveMode::Password {
+                    super::pin_lockout::locked_secs_left()
+                } else {
+                    None
+                };
+                if let Some(secs) = locked {
+                    self.send_login_error(super::pin_lockout::locked_error(secs))
+                        .await;
+                    return true;
+                }
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 if should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username) {
                     if let Some(keep_alive) = self.prepare_terminal_login_for_authorization().await
@@ -3156,6 +3168,13 @@ impl Connection {
                 }
                 self.try_start_cm(lr.my_id, lr.my_name, false);
             } else {
+                // PC Always: the whole-PC PIN lockout comes first; nothing is checked,
+                // or counted, while it is on.
+                if let Some(secs) = super::pin_lockout::locked_secs_left() {
+                    self.send_login_error(super::pin_lockout::locked_error(secs))
+                        .await;
+                    return true;
+                }
                 let (failure, res) = self.check_failure(0).await;
                 if !res {
                     return true;
@@ -3163,10 +3182,11 @@ impl Connection {
                 if !self.validate_password(allow_logon_screen_password) {
                     self.update_failure_with_scope(failure, false, 0, FailureScope::Default);
                     self.check_update_temporary_password(false);
-                    self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_WRONG)
-                        .await;
+                    let outcome = super::pin_lockout::record_failure();
+                    self.send_login_error(outcome.login_error()).await;
                     self.try_start_cm(lr.my_id, lr.my_name, false);
                 } else {
+                    super::pin_lockout::record_success();
                     self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
                     if !self.begin_trusted_device().await {
                         return false;
