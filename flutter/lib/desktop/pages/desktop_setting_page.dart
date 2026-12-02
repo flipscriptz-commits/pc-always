@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart' as material;
+import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart';
 import 'package:flutter_hbb/common.dart';
@@ -1050,7 +1051,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                 permissions(context),
                 // PC Always: PIN only. The one-time / permanent password and
                 // accept-mode choices are hidden from normal users.
-                pcPin(context),
+                // Not on the USB stick copy: it has no PC PIN.
+                if (!pcIsPortable()) pcPin(context),
                 _Card(title: '2FA', children: [tfa()]),
                 if (!isChangeIdDisabled())
                   _Card(title: 'ID', children: [changeId()]),

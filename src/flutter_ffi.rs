@@ -2876,6 +2876,13 @@ pub fn main_get_common(key: String) -> String {
 }
 
 pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
+    // PC Always: running from a USB stick (portable, client-only).
+    if key == "pca-portable" {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        return SyncReturn(crate::pca_stick::is_stick().to_string());
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        return SyncReturn("false".to_owned());
+    }
     if let Some(args) = key.strip_prefix("resolve-api-server:") {
         let response = match serde_json::from_str::<(String, String)>(args) {
             Ok((api, custom)) => serde_json::json!({"url": crate::get_api_server(api, custom)}),

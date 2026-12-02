@@ -5,11 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
 /// Whether this PC should be asked for a PIN: installed (not the USB copy),
 /// accepts incoming connections, and has no permanent password yet.
 Future<bool> pcNeedsPin() async {
+  // The USB stick copy has no service and needs no PC PIN (a PC Always
+  // installed on the same computer must not make it ask for one).
+  if (pcIsPortable()) return false;
   if (!bind.mainIsInstalled() || bind.isOutgoingOnly()) return false;
   return (await bind.mainGetCommon(key: 'permanent-password-set')) == 'false';
 }
