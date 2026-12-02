@@ -1,5 +1,5 @@
 # Builds the PC Always Windows x64 installer (.msi) and a single-file .exe.
-# Runs on every push to master, and manually from the Actions tab ("Run workflow").
+# Runs on every push to master or a test/ branch, and manually from the Actions tab ("Run workflow").
 # The finished files are attached to the run as the "PC-Always-windows-x64" artifact.
 name: PC Always - Windows x64 installer
 
@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - master
+      - "test/**"   # test builds before merging to master (artifacts only, nothing published)
     paths-ignore:
       - "docs/**"
       - "README.md"
