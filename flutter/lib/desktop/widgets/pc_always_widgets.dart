@@ -14,6 +14,7 @@ import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:get/get.dart';
+import 'package:window_manager/window_manager.dart';
 
 class PcColors {
   static const bg = Color(0xFF0A0A0A);
@@ -154,10 +155,11 @@ class _PcTaperedLineState extends State<PcTaperedLine>
 // Wi-Fi mark: dot + three arcs tilted 35 deg right, yellow -> white, beaming.
 
 class _WifiMarkPainter extends CustomPainter {
-  _WifiMarkPainter(this.seconds);
+  _WifiMarkPainter(this.seconds, [this.scale = 1]);
 
   /// Seconds into the 3.5 s beaming cycle, or null for the resting state.
   final double? seconds;
+  final double scale;
 
   static const center = Offset(9, 33);
   static const radii = [11.0, 19.5, 28.0];
@@ -176,6 +178,8 @@ class _WifiMarkPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(scale);
     const dir = (-90 + 35) * math.pi / 180;
     const half = math.pi / 4;
     for (var i = 0; i < 3; i++) {
@@ -215,14 +219,19 @@ class _WifiMarkPainter extends CustomPainter {
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
     }
     canvas.drawCircle(center, 3.9, Paint()..color = PcColors.yellow);
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_WifiMarkPainter old) => old.seconds != seconds;
+  bool shouldRepaint(_WifiMarkPainter old) =>
+      old.seconds != seconds || old.scale != scale;
 }
 
 class PcWifiMark extends StatefulWidget {
-  const PcWifiMark({Key? key}) : super(key: key);
+  const PcWifiMark({Key? key, this.scale = 1, this.opacity = 1})
+      : super(key: key);
+  final double scale;
+  final double opacity;
 
   /// Paint origin of the dot inside the mark's 44 x 40 box.
   static const dotOffset = _WifiMarkPainter.center;
@@ -247,11 +256,15 @@ class _PcWifiMarkState extends State<PcWifiMark>
   Widget build(BuildContext context) {
     final still = _reduceMotion(context);
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) => CustomPaint(
-          size: const Size(44, 40),
-          painter: _WifiMarkPainter(still ? null : _c.value * 3.5),
+      child: Opacity(
+        opacity: widget.opacity,
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, _) => CustomPaint(
+            size: Size(44 * widget.scale, 40 * widget.scale),
+            painter:
+                _WifiMarkPainter(still ? null : _c.value * 3.5, widget.scale),
+          ),
         ),
       ),
     );
@@ -259,39 +272,85 @@ class _PcWifiMarkState extends State<PcWifiMark>
 }
 
 // ---------------------------------------------------------------------------
-// Logo: "PC" (gradient) + Wi-Fi mark + "ALWAYS" with the accent line.
+// Logo: "PC" (solid yellow, thin white inner edge) + Wi-Fi mark + "ALWAYS"
+// with the accent line. Drawn at the requested scale, so it stays sharp.
+
+/// Paints "PC" in solid yellow, then a 1px white edge just inside the letters.
+class _PcLettersPainter extends CustomPainter {
+  _PcLettersPainter(this.style);
+  final TextStyle style;
+
+  TextPainter _layout(Paint paint) => TextPainter(
+      text: TextSpan(text: 'PC', style: style.copyWith(foreground: paint)),
+      textDirection: TextDirection.ltr)
+    ..layout();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _layout(Paint()..color = PcColors.yellow).paint(canvas, Offset.zero);
+    final f = style.fontSize ?? 70;
+    canvas.saveLayer(
+        Rect.fromLTWH(-f * .2, -f * .2, size.width + f * .6, size.height + f * .4),
+        Paint());
+    // A 2px stroke is centred on the outline; keeping only the part inside the
+    // letters leaves a 1px edge.
+    _layout(Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeJoin = StrokeJoin.round
+          ..color = const Color(0x80FFFFFF))
+        .paint(canvas, Offset.zero);
+    _layout(Paint()
+          ..blendMode = BlendMode.dstIn
+          ..color = Colors.black)
+        .paint(canvas, Offset.zero);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PcLettersPainter old) => old.style != style;
+}
 
 class PcAlwaysLogo extends StatelessWidget {
-  const PcAlwaysLogo({Key? key}) : super(key: key);
+  const PcAlwaysLogo({Key? key, this.scale = 1}) : super(key: key);
 
-  static const _pcStyle = TextStyle(
-    fontFamily: kPcBrandFont,
-    fontSize: 70,
-    fontWeight: FontWeight.w800,
-    fontStyle: FontStyle.italic,
-    letterSpacing: -0.7,
-    height: 1.0,
-    color: Colors.white,
-  );
-  static const _alwaysSize = 26.0;
-  static const _alwaysStyle = TextStyle(
-    fontFamily: kPcUiFont,
-    fontSize: _alwaysSize,
-    fontWeight: FontWeight.w600,
-    letterSpacing: _alwaysSize * .32,
-    height: 1.0,
-    color: Colors.white,
-  );
+  /// 1 = the original header size.
+  final double scale;
+
+  static const _tracking = .32;
+
+  /// Empty space after the last letter of "ALWAYS" (its letter spacing), so a
+  /// corner placement can line up the visible edge.
+  static double trailingSpace(double scale) => 26 * _tracking * scale;
 
   @override
   Widget build(BuildContext context) {
+    final k = scale;
+    final pcStyle = TextStyle(
+      fontFamily: kPcBrandFont,
+      fontSize: 70 * k,
+      fontWeight: FontWeight.w800,
+      fontStyle: FontStyle.italic,
+      letterSpacing: -0.7 * k,
+      height: 1.0,
+    );
+    final alwaysSize = 26 * k;
+    final alwaysStyle = TextStyle(
+      fontFamily: kPcUiFont,
+      fontSize: alwaysSize,
+      fontWeight: FontWeight.w600,
+      letterSpacing: alwaysSize * _tracking,
+      height: 1.0,
+      color: Colors.white,
+    );
     final tp = TextPainter(
-        text: const TextSpan(text: 'PC', style: _pcStyle),
+        text: TextSpan(text: 'PC', style: pcStyle),
         textDirection: TextDirection.ltr)
       ..layout();
     final pcAdvance = tp.width;
     final baseline = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
-    const italicPad = 70 * .06; // keeps the italic overhang inside the gradient
+    final italicPad = 70 * k * .06; // room for the italic overhang
+    final mark = .8 * k; // Wi-Fi mark 20% smaller than the original
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -300,44 +359,39 @@ class PcAlwaysLogo extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
           children: [
-            ShaderMask(
-              blendMode: BlendMode.srcIn,
-              shaderCallback: (rect) => const LinearGradient(
-                colors: [
-                  PcColors.yellow,
-                  PcColors.yellow,
-                  Color(0xFFFFF3B0),
-                  Colors.white
+            Padding(
+              padding: EdgeInsets.only(right: italicPad),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Text('PC', style: pcStyle.copyWith(color: Colors.transparent)),
+                  Positioned.fill(
+                      child: CustomPaint(painter: _PcLettersPainter(pcStyle))),
                 ],
-                stops: [0, .62, .82, 1],
-              ).createShader(rect),
-              child: const Padding(
-                padding: EdgeInsets.only(right: italicPad),
-                child: Text('PC', style: _pcStyle),
               ),
             ),
-            const SizedBox(width: 7 - italicPad),
+            SizedBox(width: 7 * k - italicPad),
             IntrinsicWidth(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: const [
-                  Text('ALWAYS', style: _alwaysStyle),
-                  SizedBox(height: 9),
+                children: [
+                  Text('ALWAYS', style: alwaysStyle),
+                  SizedBox(height: 9 * k),
                   Padding(
-                    padding: EdgeInsets.only(right: _alwaysSize * .32),
-                    child: PcTaperedLine(focused: true),
+                    padding: EdgeInsets.only(right: alwaysSize * _tracking),
+                    child: PcTaperedLine(focused: true, height: 3 * k),
                   ),
                 ],
               ),
             ),
           ],
         ),
-        // Up and to the right of the C's top-right tip, as in the mock-up.
+        // Up and to the right of the C's top-right tip.
         Positioned(
-          left: pcAdvance + 17 - PcWifiMark.dotOffset.dx,
-          top: baseline - 31 - PcWifiMark.dotOffset.dy,
-          child: const PcWifiMark(),
+          left: pcAdvance + 17 * k - PcWifiMark.dotOffset.dx * mark,
+          top: baseline - 31 * k - PcWifiMark.dotOffset.dy * mark,
+          child: PcWifiMark(scale: mark, opacity: .75),
         ),
       ],
     );
@@ -420,8 +474,11 @@ class _SignalIconPainter extends CustomPainter {
 }
 
 class PcConnectButton extends StatefulWidget {
-  const PcConnectButton({Key? key, required this.onPressed}) : super(key: key);
+  const PcConnectButton(
+      {Key? key, required this.onPressed, this.compact = false})
+      : super(key: key);
   final VoidCallback onPressed;
+  final bool compact;
 
   @override
   State<PcConnectButton> createState() => _PcConnectButtonState();
@@ -452,10 +509,10 @@ class _PcConnectButtonState extends State<PcConnectButton>
   Widget build(BuildContext context) {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
-      height: 58,
+      height: widget.compact ? 48 : 58,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: _hover
+        borderRadius: BorderRadius.circular(widget.compact ? 13 : 16),
+        boxShadow: _hover && !widget.compact
             ? const [
                 BoxShadow(color: Color(0x1FFFD500), spreadRadius: 4),
                 BoxShadow(
@@ -472,11 +529,13 @@ class _PcConnectButtonState extends State<PcConnectButton>
           backgroundColor: PcColors.yellow,
           foregroundColor: PcColors.ink,
           elevation: 0,
-          minimumSize: const Size.fromHeight(58),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          textStyle: const TextStyle(
-              fontFamily: kPcUiFont, fontSize: 18, fontWeight: FontWeight.w800),
+          minimumSize: Size.fromHeight(widget.compact ? 48 : 58),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(widget.compact ? 13 : 16)),
+          textStyle: TextStyle(
+              fontFamily: kPcUiFont,
+              fontSize: widget.compact ? 16 : 18,
+              fontWeight: FontWeight.w800),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -575,11 +634,17 @@ class PcGearButton extends StatefulWidget {
       {Key? key,
       required this.onSettings,
       required this.onRecent,
-      required this.onShare})
+      required this.onShare,
+      this.onHelp,
+      this.small = false})
       : super(key: key);
   final VoidCallback onSettings;
   final VoidCallback onRecent;
   final VoidCallback onShare;
+  final VoidCallback? onHelp;
+
+  /// Compact window: smaller, dimmer gear for the bottom bar.
+  final bool small;
 
   @override
   State<PcGearButton> createState() => _PcGearButtonState();
@@ -617,6 +682,11 @@ class _PcGearButtonState extends State<PcGearButton> {
             value: 'recent',
             height: 40,
             child: _PcMenuRow(icon: Icons.history, label: 'Recent & saved PCs')),
+        if (widget.onHelp != null)
+          const PopupMenuItem(
+              value: 'help',
+              height: 40,
+              child: _PcMenuRow(icon: Icons.help_outline_rounded, label: 'Help')),
         const PopupMenuDivider(height: 9),
         const PopupMenuItem(
           enabled: false,
@@ -645,6 +715,9 @@ class _PcGearButtonState extends State<PcGearButton> {
       case 'share':
         widget.onShare();
         break;
+      case 'help':
+        widget.onHelp?.call();
+        break;
     }
   }
 
@@ -656,11 +729,14 @@ class _PcGearButtonState extends State<PcGearButton> {
         child: GestureDetector(
           onTap: () => _showMenu(context),
           child: SizedBox(
-            width: 40,
-            height: 40,
+            width: widget.small ? 28 : 40,
+            height: widget.small ? 28 : 40,
             child: Center(
               child: PcHoverIcon(
-                  icon: Icons.settings_outlined, size: 24, active: _open),
+                  icon: Icons.settings_outlined,
+                  size: widget.small ? 17 : 24,
+                  color: widget.small ? const Color(0xFF6E6E6E) : PcColors.grey,
+                  active: _open),
             ),
           ),
         ),
@@ -1000,34 +1076,39 @@ const double kPcWindowCentreOffset = (kDesktopRemoteTabBarHeight + 1) / 2;
 
 /// This PC's own code with a copy button, so someone else can enter it to connect.
 class PcOwnCode extends StatelessWidget {
-  const PcOwnCode({Key? key}) : super(key: key);
+  const PcOwnCode({Key? key, this.compact = false}) : super(key: key);
 
-  static const height = 26.0;
+  /// Compact window: sits in the bottom bar, slightly larger and brighter label.
+  final bool compact;
+
+  static const height = 34.0;
 
   @override
   Widget build(BuildContext context) {
     final id = gFFI.serverModel.serverId;
+    final codeSize = compact ? 18.0 : 19.0;
     return SizedBox(
-      height: height,
+      height: compact ? 32 : height,
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: id,
         builder: (context, value, _) {
           final code = value.text.trim();
           return Row(
             mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
             children: [
-              const Text("This PC's code",
+              Text("This PC's code",
                   style: TextStyle(
                       fontFamily: kPcUiFont,
-                      fontSize: 13,
-                      color: PcColors.muted)),
-              const SizedBox(width: 10),
+                      fontSize: compact ? 16 : 16.5,
+                      color: const Color(0xFFD6D6D6))),
+              SizedBox(width: compact ? 8 : 10),
               SelectableText(code.isEmpty ? '…' : code,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontFamily: kPcCodeFont,
-                      fontSize: 16,
+                      fontSize: codeSize,
                       fontWeight: FontWeight.w600,
-                      letterSpacing: 16 * .08,
+                      letterSpacing: codeSize * (compact ? .05 : .07),
                       color: Colors.white)),
               const SizedBox(width: 4),
               Tooltip(
@@ -1040,14 +1121,14 @@ class PcOwnCode extends StatelessWidget {
                               ClipboardData(text: code.replaceAll(' ', '')));
                           showToast(translate('Copied'));
                         },
-                  child: const SizedBox(
-                    width: 28,
-                    height: 28,
+                  child: SizedBox(
+                    width: compact ? 28 : 30,
+                    height: compact ? 28 : 30,
                     child: Center(
                         child: PcHoverIcon(
                             icon: Icons.copy_rounded,
-                            size: 15,
-                            color: Color(0xFFCFCFCF))),
+                            size: compact ? 17 : 18,
+                            color: const Color(0xFFD6D6D6))),
                   ),
                 ),
               ),
@@ -1056,5 +1137,110 @@ class PcOwnCode extends StatelessWidget {
         },
       ),
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Compact window (small sizes): only the code field and Connect in the middle,
+// this PC's code, a status dot and a small gear along the bottom.
+
+/// Below this home-body size the compact layout is used.
+bool pcIsCompact(BoxConstraints c) => c.maxWidth < 640 || c.maxHeight < 400;
+
+/// Height kept free at the bottom of the compact window for the bottom bar.
+const double kPcCompactBottomBar = 38;
+
+/// Moves the window when an empty area is pressed and dragged.
+/// Placed underneath the content, so the field and buttons keep their clicks.
+class PcWindowDragArea extends StatelessWidget {
+  const PcWindowDragArea({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onPanStart: (_) => windowManager.startDragging(),
+    );
+  }
+}
+
+/// Small status dot; hovering it shows the full status.
+class PcStatusDot extends StatefulWidget {
+  const PcStatusDot({Key? key}) : super(key: key);
+
+  @override
+  State<PcStatusDot> createState() => _PcStatusDotState();
+}
+
+class _PcStatusDotState extends State<PcStatusDot> {
+  bool _sessionWindowOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    rustDeskWinManager.registerActiveWindowListener(_onWindowsChanged);
+    _onWindowsChanged();
+  }
+
+  @override
+  void dispose() {
+    rustDeskWinManager.unregisterActiveWindowListener(_onWindowsChanged);
+    super.dispose();
+  }
+
+  Future<void> _onWindowsChanged() async {
+    final open =
+        rustDeskWinManager.getActiveWindows().any((id) => id != kMainWindowId);
+    if (mounted && open != _sessionWindowOpen) {
+      setState(() => _sessionWindowOpen = open);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
+          Get.find<RxBool>(tag: 'stop-service').value;
+      final status = stateGlobal.svcStatus.value;
+      final active = !stopped &&
+          (stateGlobal.videoConnCount.value > 0 || _sessionWindowOpen);
+      final Color dot;
+      final String label;
+      if (stopped) {
+        dot = kColorWarn;
+        label = translate('Service is not running');
+      } else if (status == SvcStatus.connecting) {
+        dot = kColorWarn;
+        label = translate('connecting_status');
+      } else if (status == SvcStatus.ready) {
+        dot = PcColors.green;
+        label = translate('Ready');
+      } else {
+        dot = const Color(0xFFE04F5F);
+        label = translate('not_ready_status');
+      }
+      return Tooltip(
+        message:
+            '$label  \u00b7  ${active ? 'Encrypted connection' : 'Encrypted'}',
+        textStyle: const TextStyle(
+            fontFamily: kPcUiFont, fontSize: 12, color: Color(0xFFD4D4D8)),
+        decoration: BoxDecoration(
+          color: PcColors.bg,
+          border: Border.all(color: PcColors.edge),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: Center(
+            child: Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+            ),
+          ),
+        ),
+      );
+    });
   }
 }

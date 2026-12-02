@@ -14,6 +14,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_help_page.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -77,59 +78,134 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// PC Always "Recent & saved PCs" view, opened from the settings menu.
   final RxBool _showPeers = false.obs;
 
+  /// PC Always help page, opened from the gear menu.
+  final RxBool _showHelp = false.obs;
+
+  /// Bottom-right logo size (1 = the original header logo).
+  static const double _pcCornerLogoScale = .63;
+
+  /// Same field state (typed code, focus) in the full and compact layouts.
+  final GlobalKey _pcConnectionKey = GlobalKey();
+
   /// PC Always home: logo + slogan and settings gear on top, code field and
   /// Connect centred, status in the bottom-left corner, a very subtle glow behind.
   Widget buildPcAlwaysHome(BuildContext context) {
     return Container(
       color: PcColors.bg,
-      child: Stack(
+      child: LayoutBuilder(
+        builder: (context, constraints) => pcIsCompact(constraints)
+            ? buildPcCompactHome(context)
+            : Stack(
         children: [
+          const Positioned.fill(child: PcWindowDragArea()),
           // Ambient glow, centred just above the code field.
           Positioned.fill(
             child: Center(
               child: Transform.translate(
-                offset: const Offset(0, -92 - kPcWindowCentreOffset),
+                offset: const Offset(0, -86 - kPcWindowCentreOffset),
                 child: const PcAmbientGlow(),
               ),
             ),
           ),
           Positioned.fill(
             child: ConnectionPage(
+              key: _pcConnectionKey,
               belowConnect: buildPcHelpCards(context),
               showPeers: _showPeers,
-              peersTopInset: 160,
+              peersTopInset: 52,
             ),
           ),
           Positioned(left: 0, right: 0, top: 0, child: buildPcHeader(context)),
-          const Positioned(left: 20, bottom: 16, child: PcStatusCorner()),
+          const Positioned(left: 18, bottom: 13, child: PcStatusCorner()),
+          // Small "signature" logo in the bottom-right corner.
+          Obx(() => _showPeers.value
+              ? const SizedBox.shrink()
+              : Positioned(
+                  right: 14 - PcAlwaysLogo.trailingSpace(_pcCornerLogoScale),
+                  bottom: 12,
+                  child: const IgnorePointer(
+                      child: PcAlwaysLogo(scale: _pcCornerLogoScale)),
+                )),
+          buildPcHelpView(),
         ],
+      ),
       ),
     );
   }
 
+  Widget buildPcHelpView() {
+    return Obx(() => _showHelp.value
+        ? Positioned.fill(
+            child: PcHelpPage(onBack: () => _showHelp.value = false))
+        : const SizedBox.shrink());
+  }
+
+  /// Small window: no logo; code field and Connect centred; this PC's code,
+  /// a status dot and a small gear along the bottom.
+  Widget buildPcCompactHome(BuildContext context) {
+    return Stack(
+      children: [
+        const Positioned.fill(child: PcWindowDragArea()),
+        Positioned.fill(
+          child: ConnectionPage(
+            key: _pcConnectionKey,
+            belowConnect: const SizedBox.shrink(),
+            showPeers: _showPeers,
+            peersTopInset: 8,
+            compact: true,
+          ),
+        ),
+        Obx(() => _showPeers.value
+            ? const SizedBox.shrink()
+            : Positioned(
+                left: 16,
+                right: 10,
+                bottom: 6,
+                height: kPcCompactBottomBar - 6,
+                child: Row(
+                  children: [
+                    // Shrinks a little rather than overflow at the smallest size.
+                    const Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: PcOwnCode(compact: true),
+                        ),
+                      ),
+                    ),
+                    const PcStatusDot(),
+                    const SizedBox(width: 6),
+                    if (!bind.isDisableSettings())
+                      PcGearButton(
+                        small: true,
+                        onSettings: DesktopTabPage.onAddSetting,
+                        onRecent: () => _showPeers.value = true,
+                        onShare: () => showPcShareDialog(context),
+                        onHelp: () => _showHelp.value = true,
+                      ),
+                  ],
+                ),
+              )),
+        buildPcHelpView(),
+      ],
+    );
+  }
+
   Widget buildPcHeader(BuildContext context) {
+    // The logo now sits in the bottom-right corner; only the gear stays on top.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 18, 28, 14),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: const [
-              PcAlwaysLogo(),
-              Padding(
-                padding: EdgeInsets.only(left: 2, top: 6),
-                child: PcSlogan(),
-              ),
-            ],
-          ),
           const Spacer(),
           if (!bind.isDisableSettings())
             PcGearButton(
               onSettings: DesktopTabPage.onAddSetting,
               onRecent: () => _showPeers.value = true,
               onShare: () => showPcShareDialog(context),
+              onHelp: () => _showHelp.value = true,
             ),
         ],
       ),
