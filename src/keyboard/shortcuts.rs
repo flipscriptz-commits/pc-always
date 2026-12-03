@@ -523,8 +523,11 @@ pub fn try_dispatch(
     // while it is held must not consume the key-up owed to the remote.
     let action_id = match event.event_type {
         EventType::KeyPress(key) if super::TO_RELEASE.lock().unwrap().contains_key(&key) => None,
-        _ => match_event(event),
+        _ => match_event(event).or_else(|| pca_exit_fullscreen_match(sid, event)),
     };
+    if let (Some(a), EventType::KeyPress(_)) = (action_id.as_ref(), event.event_type) {
+        crate::common::pca_debug_log(&format!("shortcut '{}' caught locally", a));
+    }
     let Some(action_id) = action_id else {
         restore_remote_modifiers(sid, event, keyboard_mode, peer, &send);
         return false;
@@ -551,6 +554,67 @@ pub fn try_dispatch(
     }
     push_shortcut_event(sid, &action_id);
     true
+}
+
+#[cfg(feature = "flutter")]
+lazy_static::lazy_static! {
+    /// PC Always: sessions whose window is full screen (told by Flutter).
+    static ref PCA_FULLSCREEN_SESSIONS: std::sync::Mutex<std::collections::HashSet<hbb_common::SessionID>> =
+        Default::default();
+}
+
+/// PC Always: records whether [session_id]'s window is full screen.
+#[cfg(feature = "flutter")]
+pub fn pca_set_fullscreen(session_id: hbb_common::SessionID, on: bool) {
+    let mut set = PCA_FULLSCREEN_SESSIONS.lock().unwrap();
+    if on {
+        set.insert(session_id);
+    } else {
+        set.remove(&session_id);
+    }
+    crate::common::pca_debug_log(&format!("session {} full screen = {}", session_id, on));
+}
+
+/// PC Always: Ctrl+Alt+Shift+Enter and Alt+Shift+F11 always leave full
+/// screen, even with shortcuts switched off or in pass-through. Only these two
+/// combinations, and only while the session is full screen; otherwise they go
+/// to the remote.
+///
+/// For the debug log it also notes, while a session is open, the presses of
+/// Enter and F11 (with the modifiers held) and Ctrl presses: never any other
+/// key, so nothing typed can be read from the log.
+#[cfg(feature = "flutter")]
+fn pca_exit_fullscreen_match(sid: &hbb_common::SessionID, event: &rdev::Event) -> Option<String> {
+    let rdev::EventType::KeyPress(key) = event.event_type else {
+        return None;
+    };
+    let fullscreen = PCA_FULLSCREEN_SESSIONS.lock().unwrap().contains(sid);
+    if matches!(key, rdev::Key::ControlLeft | rdev::Key::ControlRight) {
+        crate::common::pca_debug_log(&format!("key seen: {:?} (full screen {})", key, fullscreen));
+        return None;
+    }
+    let name = event_to_key_name(event)?;
+    if name != "enter" && name != "f11" {
+        return None;
+    }
+    let (alt, ctrl, shift, command) =
+        crate::keyboard::client::get_modifiers_state(false, false, false, false);
+    let mods = normalize_modifiers(alt, ctrl, shift, command);
+    crate::common::pca_debug_log(&format!(
+        "key seen: {} with {:?} (full screen {})",
+        name, mods, fullscreen
+    ));
+    if !fullscreen {
+        return None;
+    }
+    let exit = (name == "enter"
+        && mods_equal(&[Modifier::Primary, Modifier::Alt, Modifier::Shift], &mods))
+        || (name == "f11" && mods_equal(&[Modifier::Alt, Modifier::Shift], &mods));
+    if exit {
+        Some(action_id::TOGGLE_FULLSCREEN.to_owned())
+    } else {
+        None
+    }
 }
 
 #[cfg(feature = "flutter")]

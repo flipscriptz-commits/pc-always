@@ -187,9 +187,21 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return Container(
       color: PcColors.bg,
       child: LayoutBuilder(
-        builder: (context, constraints) => pcIsCompact(constraints)
-            ? buildPcCompactHome(context, constraints)
-            : Stack(
+        builder: (context, outer) => pcIsCompact(outer)
+            ? buildPcCompactHome(context, outer)
+            : buildPcFullHome(context, outer),
+      ),
+    );
+  }
+
+  /// The full-size layout. In a large or maximized window it is laid out at
+  /// the approved size and scaled up evenly (see [PcScaledLayout]).
+  Widget buildPcFullHome(BuildContext context, BoxConstraints outer) {
+    final scale = PcScaledLayout.scaleFor(outer.biggest);
+    final constraints = BoxConstraints.tight(outer.biggest / scale);
+    return PcScaledLayout(
+      scale: scale,
+      child: Stack(
         // Fill the body: the show/hide slots below are plain (non-positioned)
         // children when hidden, which would otherwise shrink the stack to 0x0.
         fit: StackFit.expand,
@@ -243,7 +255,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           buildPcPinSetup(),
           buildPcStickGate(),
         ],
-      ),
       ),
     );
   }

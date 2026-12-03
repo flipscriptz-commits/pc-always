@@ -3180,6 +3180,57 @@ pub fn current_resolution(name: &str) -> ResultType<Resolution> {
     }
 }
 
+/// PC Always (debug log): this PC's displays and their current modes, e.g.
+/// "\.\DISPLAY1 3840x1600@144Hz 32bpp at (0,0)", plus any modifier key
+/// Windows still sees as held down. Read only; changes nothing.
+pub fn pca_local_display_snapshot() -> String {
+    use winapi::um::wingdi::DISPLAY_DEVICEW;
+    use winapi::um::winuser::{EnumDisplayDevicesW, GetAsyncKeyState};
+    let mut parts = Vec::new();
+    unsafe {
+        let mut i = 0;
+        loop {
+            let mut dd: DISPLAY_DEVICEW = std::mem::zeroed();
+            dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as _;
+            if EnumDisplayDevicesW(std::ptr::null(), i, &mut dd, 0) == 0 {
+                break;
+            }
+            i += 1;
+            // Only displays attached to the desktop.
+            if dd.StateFlags & winapi::um::wingdi::DISPLAY_DEVICE_ATTACHED_TO_DESKTOP == 0 {
+                continue;
+            }
+            let mut dm: DEVMODEW = std::mem::zeroed();
+            dm.dmSize = std::mem::size_of::<DEVMODEW>() as _;
+            let name = String::from_utf16_lossy(
+                &dd.DeviceName[..dd.DeviceName.iter().position(|&c| c == 0).unwrap_or(dd.DeviceName.len())],
+            );
+            if EnumDisplaySettingsW(dd.DeviceName.as_ptr(), ENUM_CURRENT_SETTINGS, &mut dm) != 0 {
+                let pos = dm.u1.s2().dmPosition;
+                parts.push(format!(
+                    "{} {}x{}@{}Hz {}bpp at ({},{})",
+                    name, dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency,
+                    dm.dmBitsPerPel, pos.x, pos.y
+                ));
+            } else {
+                parts.push(format!("{} (no current mode)", name));
+            }
+        }
+        let held: Vec<&str> = [
+            (0x5B, "LWin"), (0x5C, "RWin"), (0x10, "Shift"), (0x11, "Ctrl"), (0x12, "Alt"),
+        ]
+        .iter()
+        .filter(|(vk, _)| (GetAsyncKeyState(*vk) as u16 & 0x8000) != 0)
+        .map(|(_, n)| *n)
+        .collect();
+        format!(
+            "{}; modifiers held: {}",
+            parts.join(", "),
+            if held.is_empty() { "none".to_owned() } else { held.join("+") }
+        )
+    }
+}
+
 pub(super) fn change_resolution_directly(
     name: &str,
     width: usize,

@@ -2923,6 +2923,39 @@ fn verified_update_artifact_for_release_page_url(
 }
 
 pub fn main_set_common(_key: String, _value: String) {
+    // PC Always: a session window tells whether it is full screen
+    // ("<session id>|1" or "<session id>|0"), for the always-on exit shortcut.
+    // PC Always: a "PC Always:" line from Flutter for pca-debug.log.
+    if _key == "pca-log" {
+        crate::common::pca_debug_log(&_value);
+        return;
+    }
+    // PC Always: log this PC's display modes (and held modifiers) when they
+    // change, or always when a reason is given ("<reason>" or "").
+    if _key == "pca-log-displays" {
+        #[cfg(target_os = "windows")]
+        {
+            lazy_static::lazy_static! {
+                static ref LAST: std::sync::Mutex<String> = Default::default();
+            }
+            let snap = crate::platform::windows::pca_local_display_snapshot();
+            let mut last = LAST.lock().unwrap();
+            if !_value.is_empty() || *last != snap {
+                let what = if _value.is_empty() { "changed" } else { _value.as_str() };
+                crate::common::pca_debug_log(&format!("THIS PC displays ({}): {}", what, snap));
+                *last = snap;
+            }
+        }
+        return;
+    }
+    if _key == "pca-fullscreen" {
+        if let Some((sid, on)) = _value.split_once('|') {
+            if let Ok(sid) = SessionID::parse_str(sid) {
+                crate::keyboard::shortcuts::pca_set_fullscreen(sid, on == "1");
+            }
+        }
+        return;
+    }
     #[cfg(target_os = "windows")]
     if _key == "install-printer" && crate::platform::is_win_10_or_greater() {
         std::thread::spawn(move || {

@@ -686,6 +686,15 @@ pub async fn start_server(is_server: bool, no_server: bool) {
             }
         }
         crate::common::set_server_running(true);
+        // PC Always: no session can be open yet, so put back any resolution an
+        // earlier run of the server changed and never restored. A short wait
+        // lets the desktop come up first.
+        if !cfg!(windows) || crate::is_server() {
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                display_service::pca_restore_persisted_resolutions();
+            });
+        }
         if !cfg!(windows) || crate::is_server() {
             std::thread::spawn(move || {
                 if let Err(err) = crate::ipc::start("") {

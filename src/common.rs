@@ -3665,3 +3665,26 @@ mod tests {
         assert_eq!(decode_id_pk(&signed, &pk).unwrap(), (id, their_pk));
     }
 }
+
+/// PC Always: writes a "PC Always:" line to the normal log and appends it to
+/// `pca-debug.log` in the log folder, so it is kept even when nothing is
+/// reading the console (debug builds log to the console only).
+pub fn pca_debug_log(msg: &str) {
+    log::info!("PC Always: {}", msg);
+    use std::io::Write;
+    let dir = hbb_common::config::Config::log_path();
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("pca-debug.log"))
+    {
+        let _ = writeln!(
+            f,
+            "[{}] [{}] PC Always: {}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+            std::process::id(),
+            msg
+        );
+    }
+}

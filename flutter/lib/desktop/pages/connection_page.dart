@@ -782,7 +782,8 @@ class _ConnectionPageState extends State<ConnectionPage>
                 // Connect button stay exactly centred.
                 const SizedBox(height: 10 + PcOwnCode.height),
                 _buildPcCodeField(context),
-                const SizedBox(height: 14),
+                _buildPcRemoteHint(),
+                const SizedBox(height: 8),
                 PcConnectButton(onPressed: () => onConnect()),
                 const SizedBox(height: 10),
                 const PcOwnCode(),
@@ -850,7 +851,29 @@ class _ConnectionPageState extends State<ConnectionPage>
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Expanded(child: _buildPcCodeField(context)),
+                    // "(remote computer)" under the field only when the bar
+                    // window is tall and wide enough for it.
+                    Expanded(
+                      child: LayoutBuilder(builder: (context, c) {
+                        final roomy = c.maxWidth >= 170 &&
+                            MediaQuery.of(context).size.height -
+                                    kPcCompactBottomBar >=
+                                112;
+                        return roomy
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // Balances the hint, so the field stays
+                                  // level with Connect.
+                                  const SizedBox(height: _kPcRemoteHintHeight),
+                                  _buildPcCodeField(context),
+                                  _buildPcRemoteHint(),
+                                ],
+                              )
+                            : _buildPcCodeField(context);
+                      }),
+                    ),
                     const SizedBox(width: 16),
                     PcConnectButton(onPressed: () => onConnect(), compact: true),
                   ],
@@ -877,7 +900,8 @@ class _ConnectionPageState extends State<ConnectionPage>
                   // Connect stay centred.
                   const SizedBox(height: 8 + PcOwnCode.height),
                   _buildPcCodeField(context),
-                  const SizedBox(height: 18),
+                  _buildPcRemoteHint(),
+                  const SizedBox(height: 12),
                   PcConnectButton(onPressed: () => onConnect(), compact: true),
                   const SizedBox(height: 8),
                   const PcOwnCode(),
@@ -888,6 +912,25 @@ class _ConnectionPageState extends State<ConnectionPage>
         ),
         if (!isOutgoingOnly) Offstage(child: OnlineStatusWidget()),
       ],
+    );
+  }
+
+  /// Small, dim "(remote computer)" under the code field: the code to type
+  /// is the other PC's.
+  Widget _buildPcRemoteHint() {
+    return SizedBox(
+      height: _kPcRemoteHintHeight,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Text('(remote computer)',
+            maxLines: 1,
+            overflow: TextOverflow.fade,
+            softWrap: false,
+            style: TextStyle(
+                fontFamily: kPcUiFont,
+                fontSize: widget.compact ? 10.5 : 11.5,
+                color: PcColors.muted)),
+      ),
     );
   }
 
@@ -985,3 +1028,6 @@ class _ConnectionPageState extends State<ConnectionPage>
     );
   }
 }
+
+/// Height of the "(remote computer)" line under the code field.
+const double _kPcRemoteHintHeight = 18;

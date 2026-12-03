@@ -860,6 +860,9 @@ class FfiModel with ChangeNotifier {
         kInvalidResolutionValue;
     newDisplay._scale = _pi.scaleOfDisplay(display);
     _pi.displays[display] = newDisplay;
+    pcLog('remote display $display reports '
+        '${newDisplay.width}x${newDisplay.height} (original '
+        '${newDisplay.originalWidth}x${newDisplay.originalHeight})');
 
     if (!_pi.isSupportMultiUiSession || _pi.currentDisplay == display) {
       updateCurDisplay(sessionId);
@@ -1485,10 +1488,13 @@ class FfiModel with ChangeNotifier {
       }
       Map<String, dynamic> features = json.decode(evt['features']);
       _pi.features.privacyMode = features['privacy_mode'] == true;
+      pcLog('peer info for $peerId (cached: $isCache, connection '
+          '${connType?.name}, display ${_pi.currentDisplay} of '
+          '${_pi.displays.length})');
       if (!isCache) {
         handleResolutions(peerId, evt["resolutions"]);
         if (connType == ConnType.defaultConn) {
-          pcMatchLocalResolution(sessionId, _pi);
+          pcMatchLocalResolution(parent.target, 'connect');
         }
       }
       parent.target?.elevationModel.onPeerInfo(_pi);
