@@ -219,7 +219,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               ? const SizedBox.shrink()
               : const Positioned(left: 18, bottom: 16, child: PcStatusCorner())),
           // Shortcut tiles for the most-used PCs (the only logo is the small
-          // one in the title bar).
+          // one in the window's top strip).
           Obx(() => _showPeers.value
               ? const SizedBox.shrink()
               : const Positioned(right: 14, bottom: 12, child: PcQuickTiles())),

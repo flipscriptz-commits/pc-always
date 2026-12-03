@@ -1760,6 +1760,9 @@ const double kPcCaptionHeight = 30;
 /// Width taken by the minimize and close buttons in the top-right corner.
 const double kPcCaptionButtonsWidth = 2 * 34 + 6;
 
+/// The strip's small logo: about 19px tall (1 = the original 70px header logo).
+const double kPcCaptionLogoScale = .27;
+
 /// The home screen has no title bar: this strip along the top moves the window
 /// (Windows snap included, as it uses the system move), double-click does
 /// nothing, and small minimize and close buttons sit in the top-right.
@@ -1778,10 +1781,24 @@ class PcCaptionStrip extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: (_) => windowManager.startDragging(),
-            ),
+            child: Stack(children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onPanStart: (_) => windowManager.startDragging(),
+                ),
+              ),
+              // Small logo top-left; it lets presses through, so the
+              // window can be dragged by it too.
+              const Positioned(
+                left: 12,
+                top: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Center(child: PcAlwaysLogo(scale: kPcCaptionLogoScale)),
+                ),
+              ),
+            ]),
           ),
           _PcCaptionButton(
             tooltip: 'Minimize',
