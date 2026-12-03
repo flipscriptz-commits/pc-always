@@ -337,8 +337,17 @@ jobs:
           path: "./rustdesk"
 
       # The app expects its own exe to be called <APP_NAME>.exe once installed.
+      # flutter/windows/CMakeLists.txt already builds it as PCAlways.exe; this
+      # only renames an exe still called rustdesk.exe, and fails if neither exists.
       - name: Rename executable
-        run: mv ./rustdesk/rustdesk.exe "./rustdesk/${{ env.APP_NAME }}.exe"
+        shell: pwsh
+        run: |
+          if (Test-Path ./rustdesk/rustdesk.exe) {
+            mv ./rustdesk/rustdesk.exe "./rustdesk/${{ env.APP_NAME }}.exe"
+          }
+          if (-not (Test-Path "./rustdesk/${{ env.APP_NAME }}.exe")) {
+            throw "${{ env.APP_NAME }}.exe not found in ./rustdesk"
+          }
 
       # The complete app folder (Release output + drivers + helper DLL, exe renamed), uploaded
       # before packaging so it can be tested even if the exe/msi steps fail.
@@ -350,7 +359,7 @@ jobs:
           if-no-files-found: error
 
       # USB build, unzipped to the root of the stick:
-      #   Start PC Always.exe   the only file people see (libs/pca-launcher)
+      #   PCAlways.exe   the only file people see (libs/pca-launcher)
       #   autorun.inf           "PC Always" drive label and icon
       #   PCAlways-app\         the app, its "portable" marker and, later, its data
       # The launcher hides autorun.inf and PCAlways-app when it runs (a zip cannot keep the
@@ -367,8 +376,8 @@ jobs:
           Copy-Item -Recurse -Path ./rustdesk/* -Destination $app
           Set-Content -Path "$app/portable" -Value "PC Always portable mode: settings and Saved PCs are kept in the PCAlways-data folder next to this file." -Encoding utf8
           Copy-Item ./res/icon.ico "$app/PCAlways.ico"
-          Copy-Item ./libs/pca-launcher/target/release/pca-launcher.exe "$stick/Start PC Always.exe"
-          $autorun = "[autorun]`r`nlabel=PC Always`r`nicon=PCAlways-app\PCAlways.ico`r`nopen=Start PC Always.exe`r`naction=Start PC Always`r`n"
+          Copy-Item ./libs/pca-launcher/target/release/pca-launcher.exe "$stick/PCAlways.exe"
+          $autorun = "[autorun]`r`nlabel=PC Always`r`nicon=PCAlways-app\PCAlways.ico`r`nopen=PCAlways.exe`r`naction=Start PC Always`r`n"
           [System.IO.File]::WriteAllText("$stick/autorun.inf", $autorun, [System.Text.Encoding]::ASCII)
           New-Item -ItemType Directory -Force -Path ./SignOutput | Out-Null
           Compress-Archive -Path "$stick/*" -DestinationPath "./SignOutput/${{ env.FILE_PREFIX }}-${{ env.VERSION }}-portable-x86_64.zip"
