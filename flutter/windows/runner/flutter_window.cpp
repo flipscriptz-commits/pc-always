@@ -13,6 +13,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include <windows.h>
+#include <dwmapi.h>
 
 #include <optional>
 #include <memory>
@@ -91,6 +92,16 @@ bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+
+  // PC Always: the main window has no title bar, so ask Windows 11 for rounded
+  // corners (the normal window shadow stays). Windows 10 does not know this
+  // attribute: the call fails there and the corners stay square, by design.
+  // Defined here so older SDK headers build too.
+  constexpr DWORD kDwmwaWindowCornerPreference = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
+  constexpr DWORD kDwmwcpRound = 2;                   // DWMWCP_ROUND
+  DWORD corner = kDwmwcpRound;
+  DwmSetWindowAttribute(GetHandle(), kDwmwaWindowCornerPreference, &corner,
+                        sizeof(corner));
 
   RECT frame = GetClientArea();
 

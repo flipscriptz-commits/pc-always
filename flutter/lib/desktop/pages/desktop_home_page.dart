@@ -200,7 +200,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           Positioned.fill(
             child: Center(
               child: Transform.translate(
-                offset: const Offset(0, -70 - kPcWindowCentreOffset),
+                offset: const Offset(0, -70),
                 child: const PcAmbientGlow(),
               ),
             ),
@@ -253,7 +253,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             key: _pcConnectionKey,
             belowConnect: const SizedBox.shrink(),
             showPeers: _showPeers,
-            peersTopInset: 8,
+            peersTopInset: kPcCaptionHeight + 2,
             compact: true,
             bar: pcIsBar(constraints),
             onHelp: () => _showHelp.value = true,
@@ -310,9 +310,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   }
 
   Widget buildPcHeader(BuildContext context) {
-    // The logo now sits in the bottom-right corner; only the gear stays on top.
+    // The logo now sits in the bottom-right corner; only the gear stays on top,
+    // just left of the window's minimize and close buttons.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 2, kPcCaptionButtonsWidth + 4, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
