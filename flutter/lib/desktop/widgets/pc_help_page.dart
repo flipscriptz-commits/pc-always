@@ -126,8 +126,9 @@ class PcHelpPage extends StatelessWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Starts below the window's top strip (logo, minimize, close).
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 18, 6),
+                  padding: const EdgeInsets.fromLTRB(12, kPcCaptionHeight + 2, 18, 6),
                   child: Row(children: [
                     OutlinedButton.icon(
                       onPressed: onBack,
