@@ -1,7 +1,7 @@
-//! PC Always USB stick launcher ("Start PC Always.exe").
+//! PC Always USB stick launcher ("PCAlways.exe").
 //!
 //! Stick layout:
-//!   Start PC Always.exe   this program, the only thing people see
+//!   PCAlways.exe   this program, the only thing people see
 //!   autorun.inf           drive label and icon (hidden)
 //!   PCAlways-app\         the app, its "portable" marker and its data (hidden)
 //!

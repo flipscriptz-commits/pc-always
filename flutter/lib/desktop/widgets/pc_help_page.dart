@@ -77,7 +77,7 @@ class PcHelpPage extends StatelessWidget {
       [
         'Connect',
         [
-          p("Open *Start PC Always* on your stick, enter your Passcode, type your home PC's code and click *Connect*. The first time, enter your PC PIN."),
+          p("Open *PCAlways.exe* on your stick, enter your Passcode, type your home PC's code and click *Connect*. The first time, enter your PC PIN."),
         ]
       ],
       [
