@@ -96,7 +96,10 @@ class PcHelpPage extends StatelessWidget {
       ],
       [
         'Forgot PC PIN',
-        [p('On your home PC: gear menu, then *Change PC PIN*.')]
+        [
+          p('On your home PC: gear menu, then *Change PC PIN*.'),
+          p('Changing your PC PIN removes all paired USB sticks. Each stick will need to pair again with the new PIN.'),
+        ]
       ],
       [
         "Can't connect?",
