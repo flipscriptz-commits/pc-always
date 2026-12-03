@@ -1522,12 +1522,16 @@ class PcOwnCode extends StatelessWidget {
 /// Below this home-body size the compact layout is used.
 bool pcIsCompact(BoxConstraints c) => c.maxWidth < 640 || c.maxHeight < 400;
 
-/// First launch: the smallest window that shows the whole compact home page
-/// (title bar, code field, Connect, this PC's code, status and gear).
-const kPcFirstWindowSize = Size(360, 290);
+/// Short, wide home body: code field and Connect side by side in one row,
+/// this PC's code in the bottom bar between the status dot and the gear.
+bool pcIsBar(BoxConstraints c) => c.maxHeight < 260;
+
+/// First launch: a wide, short bar (title bar, code field and Connect in one
+/// row, then status, this PC's code and gear).
+const kPcFirstWindowSize = Size(500, 200);
 
 /// The window cannot be made smaller than this.
-const kPcMinWindowSize = Size(340, 270);
+const kPcMinWindowSize = Size(420, 180);
 
 const _kAlwaysOnTopKey = 'pca-always-on-top';
 

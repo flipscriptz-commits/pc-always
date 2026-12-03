@@ -247,6 +247,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             showPeers: _showPeers,
             peersTopInset: 8,
             compact: true,
+            bar: pcIsBar(constraints),
           ),
         ),
         Obx(() => _showPeers.value
@@ -259,7 +260,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 child: Row(
                   children: [
                     const PcStatusDot(),
-                    const Spacer(),
+                    if (pcIsBar(constraints))
+                      const Expanded(child: Center(child: PcOwnCode()))
+                    else
+                      const Spacer(),
                     const SizedBox(width: 6),
                     if (!bind.isDisableSettings())
                       Obx(() => PcGearButton(
