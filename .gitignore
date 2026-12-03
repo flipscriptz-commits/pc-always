@@ -60,3 +60,9 @@ flutter/web/
 /third_party/libdrmtap/
 # Local git worktrees
 .worktrees/
+# PC Always: device keys, IDs and pairing data live in config files that must
+# never be committed (a portable run writes them to <exe dir>/PCAlways-data).
+*-data/
+PCAlways*.toml
+*_vault.json
+id_ed25519*
