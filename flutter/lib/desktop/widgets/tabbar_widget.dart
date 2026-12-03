@@ -524,12 +524,38 @@ class _DesktopTabState extends State<DesktopTab>
     super.onWindowClose();
   }
 
+  /// PC Always: the main window's home screen has no title bar. Its page fills
+  /// the window and [PcCaptionStrip] lies over the top (drag, minimize, close).
+  /// Settings brings the normal bar back (two tabs); other windows keep theirs.
+  bool _pcFramelessHome() =>
+      isWindows &&
+      !kUseCompatibleUiMode &&
+      tabType == DesktopTabType.main &&
+      !bind.isIncomingOnly() &&
+      isHideSingleItem();
+
   @override
   Widget build(BuildContext context) {
+    // One Stack shape whatever the state, so the home page is never rebuilt
+    // (and keeps the typed code) when Settings opens or closes.
+    return Stack(fit: StackFit.expand, children: [
+      _buildColumn(),
+      Obx(() => stateGlobal.showTabBar.isTrue && _pcFramelessHome()
+          ? Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: PcCaptionStrip(onClose: onWindowCloseButton))
+          : const SizedBox.shrink()),
+    ]);
+  }
+
+  Widget _buildColumn() {
     return Column(children: [
       Obx(() {
         if (stateGlobal.showTabBar.isTrue &&
-            !(kUseCompatibleUiMode && isHideSingleItem())) {
+            !(kUseCompatibleUiMode && isHideSingleItem()) &&
+            !_pcFramelessHome()) {
           final showBottomDivider = _showTabBarBottomDivider(tabType);
           return SizedBox(
             height: _kTabBarHeight,

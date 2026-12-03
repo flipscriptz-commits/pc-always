@@ -764,26 +764,24 @@ class _ConnectionPageState extends State<ConnectionPage>
         ? _buildPcCompactHome(context, isOutgoingOnly)
         : Stack(
       children: [
+        // Field and Connect centred in the window (the home screen has no
+        // title bar, so its body is the whole window).
         Center(
-          child: Transform.translate(
-            // Field and Connect centred in the whole window (title bar included).
-            offset: const Offset(0, -kPcWindowCentreOffset),
-            child: SizedBox(
-              width: 360,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Same height as the code line below, so the field and the
-                  // Connect button stay exactly centred.
-                  const SizedBox(height: 10 + PcOwnCode.height),
-                  _buildPcCodeField(context),
-                  const SizedBox(height: 14),
-                  PcConnectButton(onPressed: () => onConnect()),
-                  const SizedBox(height: 10),
-                  const PcOwnCode(),
-                ],
-              ),
+          child: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Same height as the code line below, so the field and the
+                // Connect button stay exactly centred.
+                const SizedBox(height: 10 + PcOwnCode.height),
+                _buildPcCodeField(context),
+                const SizedBox(height: 14),
+                PcConnectButton(onPressed: () => onConnect()),
+                const SizedBox(height: 10),
+                const PcOwnCode(),
+              ],
             ),
           ),
         ),

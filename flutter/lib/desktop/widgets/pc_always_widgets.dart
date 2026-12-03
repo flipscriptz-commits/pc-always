@@ -1541,10 +1541,6 @@ Widget pcScrollNoBar(BuildContext context, Widget child) => ScrollConfiguration(
     behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
     child: child);
 
-// ---------------------------------------------------------------------------
-// Centring: the home body sits under the 28px title bar and a 1px border, so its
-// centre is this much below the window's true centre.
-const double kPcWindowCentreOffset = (kDesktopRemoteTabBarHeight + 1) / 2;
 
 /// This PC's own code with a copy button, so someone else can enter it to connect.
 /// True when [code] is this PC's own code (spaces ignored).
@@ -1758,6 +1754,118 @@ class PcWindowDragArea extends StatelessWidget {
   }
 }
 
+/// Height of the frameless home screen's top strip (drag area and window buttons).
+const double kPcCaptionHeight = 30;
+
+/// Width taken by the minimize and close buttons in the top-right corner.
+const double kPcCaptionButtonsWidth = 2 * 34 + 6;
+
+/// The home screen has no title bar: this strip along the top moves the window
+/// (Windows snap included, as it uses the system move), double-click does
+/// nothing, and small minimize and close buttons sit in the top-right.
+/// It lies over the screen: the drag area is translucent, so whatever is under
+/// it still gets its clicks.
+class PcCaptionStrip extends StatelessWidget {
+  const PcCaptionStrip({Key? key, this.onClose}) : super(key: key);
+
+  /// Asked before closing, like the old title bar's close button.
+  final Future<bool> Function()? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: kPcCaptionHeight,
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanStart: (_) => windowManager.startDragging(),
+            ),
+          ),
+          _PcCaptionButton(
+            tooltip: 'Minimize',
+            icon: Icons.remove_rounded,
+            onTap: () => windowManager.minimize(),
+          ),
+          _PcCaptionButton(
+            tooltip: 'Close',
+            icon: Icons.close_rounded,
+            isClose: true,
+            onTap: () async {
+              if (await onClose?.call() ?? true) {
+                // Same as the old close button: the main window's own close
+                // handling (tray, open sessions) runs from here.
+                Future.delayed(Duration.zero, () => windowManager.close());
+              }
+            },
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+    );
+  }
+}
+
+class _PcCaptionButton extends StatefulWidget {
+  const _PcCaptionButton(
+      {required this.tooltip,
+      required this.icon,
+      required this.onTap,
+      this.isClose = false});
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool isClose;
+
+  @override
+  State<_PcCaptionButton> createState() => _PcCaptionButtonState();
+}
+
+class _PcCaptionButtonState extends State<_PcCaptionButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    // Skin accent on hover; close turns a soft red, as people expect.
+    final Color bg = !_hover
+        ? Colors.transparent
+        : widget.isClose
+            ? const Color(0xFFE5484D)
+            : PcColors.accent.withOpacity(0.16);
+    final Color fg = !_hover
+        ? PcColors.muted
+        : widget.isClose
+            ? Colors.white
+            : PcColors.accent;
+    return Tooltip(
+      message: translate(widget.tooltip),
+      waitDuration: const Duration(milliseconds: 600),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: 34,
+              height: 24,
+              decoration: BoxDecoration(
+                  color: bg, borderRadius: BorderRadius.circular(6)),
+              child: Icon(widget.icon, size: 15, color: fg),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Small status dot; hovering it shows the full status.
 class PcStatusDot extends StatefulWidget {
   const PcStatusDot({Key? key}) : super(key: key);
@@ -1927,7 +2035,8 @@ class _PcSideMenuState extends State<PcSideMenu>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 8, 8),
+            // Starts below the window's minimize and close buttons.
+            padding: const EdgeInsets.fromLTRB(18, 4 + kPcCaptionHeight, 8, 8),
             child: Row(children: [
               Text('Menu',
                   style: TextStyle(
