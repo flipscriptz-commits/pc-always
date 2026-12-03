@@ -482,8 +482,8 @@ class MyTheme {
     useMaterial3: false,
     brightness: Brightness.dark,
     hoverColor: Color(0xFF1A1A1A),
-    scaffoldBackgroundColor: Color(0xFF0A0A0A),
-    dialogBackgroundColor: Color(0xFF0A0A0A),
+    scaffoldBackgroundColor: PcSkin.current.bg,
+    dialogBackgroundColor: PcSkin.current.bg,
     appBarTheme: AppBarTheme(
       shadowColor: Colors.transparent,
     ),
@@ -493,14 +493,14 @@ class MyTheme {
         borderRadius: BorderRadius.circular(18.0),
         side: BorderSide(
           width: 1,
-          color: Color(0xFF262626),
+          color: PcSkin.lift(.114),
         ),
       ),
     ),
     scrollbarTheme: scrollbarThemeDark,
     inputDecorationTheme: (isDesktop || isWebDesktop)
         ? InputDecorationTheme(
-            fillColor: Color(0xFF111111),
+            fillColor: PcSkin.lift(.0286),
             filled: true,
             isDense: true,
             border: OutlineInputBorder(
@@ -519,8 +519,8 @@ class MyTheme {
         color: accent80,
       ),
     ),
-    cardColor: Color(0xFF111111),
-    dividerColor: Color(0xFF2A2A2A),
+    cardColor: PcSkin.lift(.0286),
+    dividerColor: PcSkin.lift(.13),
     visualDensity: VisualDensity.adaptivePlatformDensity,
     tabBarTheme: const TabBarTheme(
       labelColor: Colors.white70,
@@ -554,8 +554,8 @@ class MyTheme {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        backgroundColor: Color(0xFF111111),
-        side: BorderSide(color: Color(0xFF2A2A2A), width: 1),
+        backgroundColor: PcSkin.lift(.0286),
+        side: BorderSide(color: PcSkin.lift(.13), width: 1),
         disabledForegroundColor: Colors.white70,
         foregroundColor: Colors.white70,
         shape: RoundedRectangleBorder(
@@ -569,19 +569,19 @@ class MyTheme {
     listTileTheme: listTileTheme,
     menuBarTheme: MenuBarThemeData(
         style: MenuStyle(
-            backgroundColor: WidgetStatePropertyAll(Color(0xFF0A0A0A)))),
+            backgroundColor: WidgetStatePropertyAll(PcSkin.current.bg))),
     colorScheme: ColorScheme.dark(
       primary: accent,
       onPrimary: brandBlack,
       secondary: accent,
       onSecondary: brandBlack,
-      background: Color(0xFF111111),
-      surface: Color(0xFF0A0A0A),
+      background: PcSkin.lift(.0286),
+      surface: PcSkin.current.bg,
     ),
     popupMenuTheme: PopupMenuThemeData(
-        color: Color(0xFF0A0A0A),
+        color: PcSkin.current.bg,
         shape: RoundedRectangleBorder(
-          side: BorderSide(color: Color(0xFF262626)),
+          side: BorderSide(color: PcSkin.lift(.114)),
           borderRadius: BorderRadius.all(Radius.circular(12.0)),
         )),
   ).copyWith(
@@ -592,8 +592,8 @@ class MyTheme {
   );
 
   static ThemeMode getThemeModePreference() {
-    // PC Always: the colour skin decides; the stored preference is ignored.
-    return PcSkin.current.light ? ThemeMode.light : ThemeMode.dark;
+    // PC Always: every colour skin is dark; the stored preference is ignored.
+    return ThemeMode.dark;
   }
 
   static Future<void> changeDarkMode(ThemeMode mode) async {
