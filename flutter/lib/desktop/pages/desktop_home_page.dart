@@ -196,6 +196,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         children: [
           const Positioned.fill(child: PcNetworkBackground()),
           const Positioned.fill(child: PcWindowDragArea()),
+          // The key art, left of the code field and the install card (not
+          // behind the PC list); kept above the status bar and the tiles.
+          Obx(() => _showPeers.value
+              ? const SizedBox.shrink()
+              : const Positioned.fill(
+                  child: PcKeyArt(
+                      columnWidth: 420, top: kPcCaptionHeight + 4, bottom: 78))),
           // Ambient glow, centred just above the code field.
           Positioned.fill(
             child: Center(
@@ -222,7 +229,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           // one in the window's top strip).
           Obx(() => _showPeers.value
               ? const SizedBox.shrink()
-              : const Positioned(right: 14, bottom: 12, child: PcQuickTiles())),
+              // Kept clear of the status bar: shrinks to fit, never cut off.
+              : const Positioned(
+                  left: 240,
+                  right: 14,
+                  bottom: 12,
+                  child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown, child: PcQuickTiles())))),
           buildPcSideMenu(context, constraints, compact: false),
           buildPcHelpView(),
           buildPcPinSetup(),
@@ -243,11 +258,26 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// Small window: no logo; code field and Connect centred; this PC's code,
   /// a status dot and a small gear along the bottom.
   Widget buildPcCompactHome(BuildContext context, BoxConstraints constraints) {
+    final bar = pcIsBar(constraints);
+    // Tiles sit above the bottom bar when the window is tall enough.
+    final tiles = constraints.maxHeight >= 380;
+    final artBottom = kPcCompactBottomBar + (tiles ? 6 + 48 + 4 : 4);
     return Stack(
       fit: StackFit.expand,
       children: [
         const Positioned.fill(child: PcNetworkBackground()),
         const Positioned.fill(child: PcWindowDragArea()),
+        // The key art, scaled to the window: left of the code field, or in
+        // the bar window left of the field row (which makes room for it).
+        // Kept above the bottom bar and the tiles.
+        Obx(() => _showPeers.value
+            ? const SizedBox.shrink()
+            : Positioned.fill(
+                child: PcKeyArt(
+                    columnWidth: bar ? null : 290,
+                    top: kPcCaptionHeight + 4,
+                    bottom: artBottom,
+                    opacity: 1))),
         Positioned.fill(
           child: ConnectionPage(
             key: _pcConnectionKey,
@@ -255,12 +285,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             showPeers: _showPeers,
             peersTopInset: kPcCaptionHeight + 2,
             compact: true,
-            bar: pcIsBar(constraints),
+            bar: bar,
+            barLeftInset: bar
+                ? PcKeyArt.barInset(constraints.biggest,
+                    top: kPcCaptionHeight + 4, bottom: artBottom)
+                : 0,
             onHelp: () => _showHelp.value = true,
           ),
         ),
         // Tiles above the bottom bar when there is room (not in the bar).
-        if (constraints.maxHeight >= 380)
+        if (tiles)
           Obx(() => _showPeers.value
               ? const SizedBox.shrink()
               : Positioned(

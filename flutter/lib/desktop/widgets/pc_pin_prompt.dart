@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
+import 'package:flutter_hbb/desktop/widgets/pc_add_pc.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_code_card.dart';
 
 /// What Rust sends with the PC PIN request (see pca_pin_prompt_text in client.rs).
@@ -50,11 +51,12 @@ class PcPinRequest {
 
 const _pinSubtitle = 'The 6-digit PC PIN chosen on that computer.';
 
-/// Asks for the PC PIN. [text] is what Rust sent with the request.
+/// Asks for the PC PIN. [text] is what Rust sent with the request. "Remember"
+/// starts ticked, or as chosen in "+ Add a PC" for [peerId].
 void pcPinPrompt(SessionID sessionId, OverlayDialogManager dialogManager,
-    {String text = ''}) {
+    {String text = '', String peerId = ''}) {
   final req = PcPinRequest.parse(text);
-  var remember = true;
+  var remember = pcAddRememberDefault(peerId);
   dialogManager.dismissAll();
   dialogManager.show((setState, close, context) => _PcDialogHost(PcCodeCard(
         icon: Icons.lock_outline_rounded,

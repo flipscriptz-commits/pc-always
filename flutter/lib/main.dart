@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/overlay.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart' show pcOpensOnCodeScreen;
+import 'package:flutter_hbb/desktop/widgets/pc_fullscreen_bar.dart' show pcEnableFullscreenShortcut;
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/install_page.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart';
@@ -145,6 +146,8 @@ void runMainApp(bool startService) async {
   }
   await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
   gFFI.userModel.refreshCurrentUser();
+  // PC Always: Ctrl+Alt+Shift+Enter leaves (or enters) full screen.
+  await pcEnableFullscreenShortcut();
   runApp(App());
 
   bool? alwaysOnTop;
@@ -172,6 +175,17 @@ void runMainApp(bool startService) async {
       if (pcFirstLaunch) {
         await windowManager.setSize(kPcFirstWindowSize);
         await windowManager.center();
+      } else {
+        // A size saved before the minimum was raised: grow it to the minimum.
+        final s = await windowManager.getSize();
+        if (s.width < kPcMinWindowSize.width ||
+            s.height < kPcMinWindowSize.height) {
+          await windowManager.setSize(Size(
+              s.width < kPcMinWindowSize.width ? kPcMinWindowSize.width : s.width,
+              s.height < kPcMinWindowSize.height
+                  ? kPcMinWindowSize.height
+                  : s.height));
+        }
       }
       // Passcode and PIN screens open full size; the bar comes back after.
       if (await pcOpensOnCodeScreen()) {
@@ -204,6 +218,8 @@ void runMobileApp() async {
   draggablePositions.load();
   await Future.wait([gFFI.abModel.loadCache(), gFFI.groupModel.loadCache()]);
   gFFI.userModel.refreshCurrentUser();
+  // PC Always: Ctrl+Alt+Shift+Enter leaves (or enters) full screen.
+  await pcEnableFullscreenShortcut();
   runApp(App());
   await initUniLinks();
 }
