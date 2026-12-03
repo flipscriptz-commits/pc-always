@@ -2,9 +2,11 @@
 // connect button, settings menu, share dialog, status corner, ambient glow).
 // Visual only: connection, server and service logic stay in the existing code.
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
@@ -1206,15 +1208,106 @@ class PcNoticeCard extends StatelessWidget {
 // window to maximised. Kept to the corners and very faint, so the code field,
 // Connect and this PC's code stay easy to read.
 
-class PcSmokeBackground extends StatelessWidget {
+const _kAnimatedBgKey = 'pca-animated-bg';
+
+/// "Animated background" in the gear menu: on unless switched off.
+final ValueNotifier<bool> pcAnimatedBg = ValueNotifier<bool>(() {
+  try {
+    return bind.mainGetLocalOption(key: _kAnimatedBgKey) != 'N';
+  } catch (_) {
+    return true;
+  }
+}());
+
+Future<void> pcSetAnimatedBg(bool on) async {
+  pcAnimatedBg.value = on;
+  await bind.mainSetLocalOption(key: _kAnimatedBgKey, value: on ? '' : 'N');
+}
+
+class PcSmokeBackground extends StatefulWidget {
   const PcSmokeBackground({Key? key}) : super(key: key);
+
+  /// One full drift cycle.
+  static const cycle = Duration(seconds: 24);
+
+  @override
+  State<PcSmokeBackground> createState() => _PcSmokeBackgroundState();
+}
+
+/// The drift is slow, so it is drawn at about 12 frames a second (not 60),
+/// and not at all while the window is minimised or hidden, during a remote
+/// session, with Windows animations off, or when switched off in the menu.
+class _PcSmokeBackgroundState extends State<PcSmokeBackground> {
+  static const _frame = Duration(milliseconds: 83);
+  static const _idle = Duration(seconds: 1);
+
+  final ValueNotifier<double> _phase = ValueNotifier<double>(0);
+  final Stopwatch _clock = Stopwatch();
+  Timer? _timer;
+  bool _windowShown = true;
+  int _ticks = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    pcAnimatedBg.addListener(_kick);
+    _schedule(Duration.zero);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    pcAnimatedBg.removeListener(_kick);
+    _phase.dispose();
+    super.dispose();
+  }
+
+  void _kick() => _schedule(Duration.zero);
+
+  void _schedule(Duration after) {
+    _timer?.cancel();
+    _timer = Timer(after, _tick);
+  }
+
+  bool get _running =>
+      mounted &&
+      pcAnimatedBg.value &&
+      _windowShown &&
+      !stateGlobal.isMinimized &&
+      pcLinkState() == PcLinkState.idle &&
+      !_reduceMotion(context);
+
+  Future<void> _tick() async {
+    if (!mounted) return;
+    // Window state is checked about once a second, not every frame.
+    if (_ticks++ % 12 == 0 || !_clock.isRunning) {
+      try {
+        _windowShown = await windowManager.isVisible() &&
+            !await windowManager.isMinimized();
+      } catch (_) {
+        _windowShown = true;
+      }
+      if (!mounted) return;
+    }
+    if (_running) {
+      _clock.start();
+      final ms = _clock.elapsedMilliseconds %
+          PcSmokeBackground.cycle.inMilliseconds;
+      _phase.value = ms / PcSmokeBackground.cycle.inMilliseconds;
+      _schedule(_frame);
+    } else {
+      // Paused: keep the current picture, look again in a second.
+      _clock.stop();
+      _schedule(_idle);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(
-          painter: _SmokePainter(PcColors.accent),
+          painter: _SmokePainter(PcColors.accent, _phase),
           size: Size.infinite,
         ),
       ),
@@ -1223,8 +1316,9 @@ class PcSmokeBackground extends StatelessWidget {
 }
 
 class _SmokePainter extends CustomPainter {
-  _SmokePainter(this.accent);
+  _SmokePainter(this.accent, this.phase) : super(repaint: phase);
   final Color accent;
+  final ValueListenable<double> phase;
 
   // One corner's streaks, in fractions of the window (top-left corner).
   // Each: start, control 1, control 2, end, width, opacity.
@@ -1242,8 +1336,10 @@ class _SmokePainter extends CustomPainter {
     if (w <= 0 || h <= 0) return;
     final d = math.sqrt(w * w + h * h);
     final rect = Offset.zero & size;
+    final t = phase.value * 2 * math.pi;
 
-    // Faint accent glow in the two corners.
+    // Faint accent glow in the two corners, breathing very slightly.
+    final glow = .10 + .015 * math.sin(t);
     for (final corner in [Offset.zero, Offset(w, h)]) {
       canvas.drawRect(
           rect,
@@ -1252,7 +1348,7 @@ class _SmokePainter extends CustomPainter {
               center: Alignment(corner.dx == 0 ? -1 : 1, corner.dy == 0 ? -1 : 1),
               radius: .9,
               colors: [
-                accent.withOpacity(.10),
+                accent.withOpacity(glow),
                 accent.withOpacity(.035),
                 accent.withOpacity(0),
               ],
@@ -1260,16 +1356,25 @@ class _SmokePainter extends CustomPainter {
             ).createShader(rect));
     }
 
-    // Wavy streaks: a wide blurred band of smoke and a thin silver core.
+    // Wavy streaks: a wide blurred band of smoke and a thin silver core. The
+    // curve's middle points sway on their own slow loops; the ends barely move.
+    final silver = Color.lerp(Colors.white, accent, .12)!;
     for (final mirror in [false, true]) {
       Offset p(double x, double y) =>
           mirror ? Offset(w - x * w, h - y * h) : Offset(x * w, y * h);
-      for (final s in _streaks) {
+      for (var i = 0; i < _streaks.length; i++) {
+        final s = _streaks[i];
+        final k = t + i * 1.3 + (mirror ? math.pi : 0);
+        final c1dx = .025 * math.sin(k), c1dy = .030 * math.cos(k * .9 + .4);
+        final c2dx = .030 * math.cos(k + 1.1), c2dy = .035 * math.sin(k + .7);
+        final edy = .012 * math.sin(k + 2.0);
+        final a = p(s[0], s[1]);
+        final c1 = p(s[2] + c1dx, s[3] + c1dy);
+        final c2 = p(s[4] + c2dx, s[5] + c2dy);
+        final e = p(s[6], s[7] + edy);
         final path = Path()
-          ..moveTo(p(s[0], s[1]).dx, p(s[0], s[1]).dy)
-          ..cubicTo(p(s[2], s[3]).dx, p(s[2], s[3]).dy, p(s[4], s[5]).dx,
-              p(s[4], s[5]).dy, p(s[6], s[7]).dx, p(s[6], s[7]).dy);
-        final silver = Color.lerp(Colors.white, accent, .12)!;
+          ..moveTo(a.dx, a.dy)
+          ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, e.dx, e.dy);
         canvas.drawPath(
             path,
             Paint()
@@ -1291,7 +1396,8 @@ class _SmokePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SmokePainter old) => old.accent != accent;
+  bool shouldRepaint(_SmokePainter old) =>
+      old.accent != accent || old.phase != phase;
 }
 
 class PcAmbientGlow extends StatelessWidget {
@@ -1686,6 +1792,15 @@ class _PcSideMenuState extends State<PcSideMenu>
                     value: pcAlwaysOnTop(),
                     onChanged: (v) async {
                       await pcSetAlwaysOnTop(v);
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  _PcSwitchRow(
+                    icon: Icons.blur_on_rounded,
+                    label: 'Animated background',
+                    value: pcAnimatedBg.value,
+                    onChanged: (v) async {
+                      await pcSetAnimatedBg(v);
                       if (mounted) setState(() {});
                     },
                   ),
