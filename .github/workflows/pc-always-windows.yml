@@ -326,17 +326,29 @@ jobs:
           path: ./rustdesk
           if-no-files-found: error
 
-      # USB build: the app folder plus a "portable" marker file, so all settings and Saved PCs
-      # are kept in a PCAlways-data folder on the stick (see portable_config_dir in hbb_common).
+      # USB build, unzipped to the root of the stick:
+      #   Start PC Always.exe   the only file people see (libs/pca-launcher)
+      #   autorun.inf           "PC Always" drive label and icon
+      #   PCAlways-app\         the app, its "portable" marker and, later, its data
+      # The launcher hides autorun.inf and PCAlways-app when it runs (a zip cannot keep the
+      # hidden attribute). With the marker, settings, keys and Saved PCs stay on the stick
+      # (see portable_config_dir in hbb_common).
       - name: Build portable (USB) zip
         shell: pwsh
         run: |
-          $dir = "./portable/PC-Always"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item -Recurse -Path ./rustdesk/* -Destination $dir
-          Set-Content -Path "$dir/portable" -Value "PC Always portable mode: settings and Saved PCs are kept in the PCAlways-data folder next to this file. Delete this file to use the normal per-user settings." -Encoding utf8
+          cargo build --release --manifest-path ./libs/pca-launcher/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stick = "./portable/stick"
+          $app = "$stick/PCAlways-app"
+          New-Item -ItemType Directory -Force -Path $app | Out-Null
+          Copy-Item -Recurse -Path ./rustdesk/* -Destination $app
+          Set-Content -Path "$app/portable" -Value "PC Always portable mode: settings and Saved PCs are kept in the PCAlways-data folder next to this file." -Encoding utf8
+          Copy-Item ./res/icon.ico "$app/PCAlways.ico"
+          Copy-Item ./libs/pca-launcher/target/release/pca-launcher.exe "$stick/Start PC Always.exe"
+          $autorun = "[autorun]`r`nlabel=PC Always`r`nicon=PCAlways-app\PCAlways.ico`r`nopen=Start PC Always.exe`r`naction=Start PC Always`r`n"
+          [System.IO.File]::WriteAllText("$stick/autorun.inf", $autorun, [System.Text.Encoding]::ASCII)
           New-Item -ItemType Directory -Force -Path ./SignOutput | Out-Null
-          Compress-Archive -Path ./portable/PC-Always -DestinationPath "./SignOutput/${{ env.FILE_PREFIX }}-${{ env.VERSION }}-portable-x86_64.zip"
+          Compress-Archive -Path "$stick/*" -DestinationPath "./SignOutput/${{ env.FILE_PREFIX }}-${{ env.VERSION }}-portable-x86_64.zip"
           Get-Item "./SignOutput/${{ env.FILE_PREFIX }}-${{ env.VERSION }}-portable-x86_64.zip"
 
       - name: Upload portable (USB) zip

@@ -27,7 +27,9 @@ use hbb_common::{
 use serde_derive::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Mutex};
 
-const PASSCODE_LEN: usize = 6;
+/// A Passcode is 6 to 20 digits.
+const PASSCODE_MIN: usize = 6;
+const PASSCODE_MAX: usize = 20;
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct VaultFile {
@@ -80,7 +82,7 @@ fn sha(parts: &[&[u8]]) -> [u8; 32] {
 }
 
 pub fn is_valid_passcode(p: &str) -> bool {
-    p.len() == PASSCODE_LEN && p.bytes().all(|b| b.is_ascii_digit())
+    (PASSCODE_MIN..=PASSCODE_MAX).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Running from a USB stick (the portable build)?
@@ -665,7 +667,9 @@ mod tests {
         assert!(is_valid_passcode("123456"));
         assert!(!is_valid_passcode("12345"));
         assert!(!is_valid_passcode("12345a"));
-        assert!(!is_valid_passcode("1234567"));
+        assert!(is_valid_passcode("1234567"));
+        assert!(is_valid_passcode("12345678901234567890"));
+        assert!(!is_valid_passcode("123456789012345678901"));
     }
 
     #[test]

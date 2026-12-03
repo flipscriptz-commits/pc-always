@@ -1,0 +1,29 @@
+# PC Always: "Start PC Always.exe", the only file shown at the root of the USB stick.
+# It starts the app from the hidden PCAlways-app folder next to it.
+# Built on its own (not part of the main workspace):
+#   cargo build --release --manifest-path libs/pca-launcher/Cargo.toml
+[package]
+name = "pca-launcher"
+version = "1.5.3"
+edition = "2021"
+description = "PC Always"
+build = "build.rs"
+
+[workspace]
+
+[[bin]]
+name = "pca-launcher"
+path = "src/main.rs"
+
+[package.metadata.winres]
+ProductName = "PC Always"
+FileDescription = "Start PC Always"
+OriginalFilename = "Start PC Always.exe"
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true

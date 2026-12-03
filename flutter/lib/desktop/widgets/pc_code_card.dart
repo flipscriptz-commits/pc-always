@@ -46,7 +46,12 @@ class PcCodeCard extends StatefulWidget {
     this.onRemember,
     this.footer,
     this.asDialog = true,
+    this.minLength = kPcCodeLength,
+    this.maxLength = kPcCodeLength,
   }) : super(key: key);
+
+  /// Digits allowed: the PC PIN is exactly 6, a stick's Passcode 6 or more.
+  final int minLength, maxLength;
 
   final IconData icon;
   final String title;
@@ -136,7 +141,10 @@ class _PcCodeCardState extends State<PcCodeCard> {
   }
 
   bool get _canSubmit =>
-      !_locked && !widget.busy && _code.text.length == kPcCodeLength;
+      !_locked &&
+      !widget.busy &&
+      _code.text.length >= widget.minLength &&
+      _code.text.length <= widget.maxLength;
 
   void _submit() {
     if (_locked) {
@@ -284,7 +292,7 @@ class _PcCodeCardState extends State<PcCodeCard> {
       enabled: !_locked,
       autofocus: !_locked,
       obscureText: true,
-      maxLength: kPcCodeLength,
+      maxLength: widget.maxLength,
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       textAlign: TextAlign.center,
