@@ -89,12 +89,12 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "Purslane Tech Pte. Ltd." "\0"
+            VALUE "CompanyName", "***REMOVED***" "\0"
             VALUE "FileDescription", "PC Always Remote Desktop" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "rustdesk" "\0"
-            VALUE "LegalCopyright", "Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved." "\0"
-            VALUE "OriginalFilename", "rustdesk.exe" "\0"
+            VALUE "InternalName", "pcalways" "\0"
+            VALUE "LegalCopyright", "Copyright © 2026 ***REMOVED***" "\0"
+            VALUE "OriginalFilename", "pcalways.exe" "\0"
             VALUE "ProductName", "PC Always" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
