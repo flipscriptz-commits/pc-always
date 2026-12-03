@@ -89,6 +89,34 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// Gear menu panel (slides in from the right).
   final RxBool _showMenu = false.obs;
 
+  /// Bar window size before the gear menu made it taller (null otherwise).
+  Size? _barSizeBeforeMenu;
+
+  /// Window height that shows the whole gear menu without scrolling.
+  static const double _kMenuWindowHeight = 560;
+
+  /// Opens or closes the gear menu. In the short bar window the menu has no
+  /// room, so the window grows to fit it and goes back when the menu closes.
+  Future<void> _setMenu(bool open, {bool bar = false}) async {
+    if (open && bar && _barSizeBeforeMenu == null) {
+      try {
+        if (!await windowManager.isMaximized()) {
+          final size = await windowManager.getSize();
+          _barSizeBeforeMenu = size;
+          await windowManager.setSize(Size(size.width, _kMenuWindowHeight));
+        }
+      } catch (_) {}
+    }
+    _showMenu.value = open;
+    final before = _barSizeBeforeMenu;
+    if (!open && before != null) {
+      _barSizeBeforeMenu = null;
+      try {
+        await windowManager.setSize(before);
+      } catch (_) {}
+    }
+  }
+
   /// "Choose a PIN" screen: shown on the installed home PC until a PIN is set
   /// (setup normally sets it; this covers silent installs and older builds).
   final RxBool _needPin = false.obs;
@@ -146,7 +174,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return Positioned.fill(
       child: Obx(() => PcSideMenu(
             open: _showMenu.value,
-            onClose: () => _showMenu.value = false,
+            onClose: () => _setMenu(false),
             width: width,
             bottomInset: compact ? kPcCompactBottomBar : 0,
             onSettings: DesktopTabPage.onAddSetting,
@@ -272,7 +300,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                             onRecent: () => _showPeers.value = true,
                             onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
                             onHelp: () => _showHelp.value = true,
-                            onOpen: () => _showMenu.value = !_showMenu.value,
+                            onOpen: () => _setMenu(!_showMenu.value,
+                                bar: pcIsBar(constraints)),
                             open: _showMenu.value,
                           )),
                   ],
