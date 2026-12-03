@@ -142,7 +142,8 @@ class _PcStickGateState extends State<PcStickGate> {
     }
     return Container(
       color: PcColors.bg,
-      child: Center(child: SingleChildScrollView(child: child)),
+      child: Center(
+          child: pcScrollNoBar(context, SingleChildScrollView(child: child))),
     );
   }
 }

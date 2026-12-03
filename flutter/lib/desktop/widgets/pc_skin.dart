@@ -39,31 +39,31 @@ class PcSkin {
       id: 'blue',
       name: 'Blue',
       bg: Color(0xFF0A0A0A),
-      accent: Color(0xFF3B82F6),
-      onAccent: Colors.white);
+      accent: Color(0xFF4DA6FF),
+      onAccent: _ink);
   static const turquoiseCoral = PcSkin(
       id: 'turquoise-coral',
       name: 'Turquoise & Coral',
       bg: Color(0xFF071C21),
-      accent: Color(0xFFFF7F6B),
+      accent: Color(0xFFFF8C73),
       onAccent: _ink);
   static const tealAmber = PcSkin(
       id: 'teal-amber',
       name: 'Teal & Amber',
       bg: Color(0xFF081A17),
-      accent: Color(0xFFFFB020),
+      accent: Color(0xFFFFC23D),
       onAccent: _ink);
   static const violetMint = PcSkin(
       id: 'violet-mint',
       name: 'Violet & Mint',
       bg: Color(0xFF140D22),
-      accent: Color(0xFF6EE7B7),
+      accent: Color(0xFF7CF7C8),
       onAccent: _ink);
   static const midnightLime = PcSkin(
       id: 'midnight-lime',
       name: 'Midnight Blue & Lime',
       bg: Color(0xFF0A0F24),
-      accent: Color(0xFFA3E635),
+      accent: Color(0xFFB8F743),
       onAccent: _ink);
 
   static const all = [

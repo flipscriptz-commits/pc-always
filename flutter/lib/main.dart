@@ -7,7 +7,7 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/overlay.dart';
-import 'package:flutter_hbb/desktop/widgets/pc_skin.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/install_page.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart';
@@ -149,8 +149,13 @@ void runMainApp(bool startService) async {
   bool? alwaysOnTop;
   if (isDesktop) {
     alwaysOnTop =
-        bind.mainGetBuildinOption(key: "main-window-always-on-top") == 'Y';
+        bind.mainGetBuildinOption(key: "main-window-always-on-top") == 'Y' ||
+            pcAlwaysOnTop();
   }
+  // PC Always: no saved window frame yet means this is the first launch.
+  final pcFirstLaunch = bind
+      .getLocalFlutterOption(k: windowFramePrefix + WindowType.Main.name)
+      .isEmpty;
 
   // Set window option.
   WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
@@ -159,11 +164,13 @@ void runMainApp(bool startService) async {
     // Restore the location of the main window before window hide or show.
     await restoreWindowPosition(WindowType.Main);
     if (!bind.isIncomingOnly()) {
-      // PC Always: open at a compact 900 x 600 (keeping the saved position) and
-      // never shrink below a size where the home layout fits.
-      await windowManager.setMinimumSize(const Size(360, 240));
-      if (!await windowManager.isMaximized()) {
-        await windowManager.setSize(const Size(800, 480));
+      // PC Always: the first launch opens as a small widget-style window,
+      // centred; after that the size and position the user chose are restored
+      // (saved on every move and resize). Never smaller than the compact layout.
+      await windowManager.setMinimumSize(kPcMinWindowSize);
+      if (pcFirstLaunch) {
+        await windowManager.setSize(kPcFirstWindowSize);
+        await windowManager.center();
       }
     }
     // Check the startup argument, if we successfully handle the argument, we keep the main window hidden.

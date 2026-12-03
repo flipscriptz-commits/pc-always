@@ -1008,7 +1008,7 @@ class _PcPinNote extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Bottom-left status: dot + Ready, padlock + Encrypted / Encrypted connection.
+// Bottom-left status: dot + Ready (and a warning if not encrypted).
 
 class PcStatusCorner extends StatefulWidget {
   const PcStatusCorner({Key? key}) : super(key: key);
@@ -1017,11 +1017,7 @@ class PcStatusCorner extends StatefulWidget {
   State<PcStatusCorner> createState() => _PcStatusCornerState();
 }
 
-class _PcStatusCornerState extends State<PcStatusCorner>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 900));
-  bool _wasActive = false;
+class _PcStatusCornerState extends State<PcStatusCorner> {
 
   @override
   void initState() {
@@ -1033,7 +1029,6 @@ class _PcStatusCornerState extends State<PcStatusCorner>
   @override
   void dispose() {
     rustDeskWinManager.unregisterActiveWindowListener(_onWindowsChanged);
-    _pulse.dispose();
     super.dispose();
   }
 
@@ -1048,17 +1043,9 @@ class _PcStatusCornerState extends State<PcStatusCorner>
       final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
           Get.find<RxBool>(tag: 'stop-service').value;
       final status = stateGlobal.svcStatus.value;
-      // Yellow only while live connections are really encrypted; a warning if not.
-      final link = pcLinkState();
-      final active = !stopped && link == PcLinkState.encrypted;
-      final unencrypted = !stopped && link == PcLinkState.notEncrypted;
-      if (active && !_wasActive && !_reduceMotion(context)) {
-        // Start the one-off pulse after this frame; starting it during build is not allowed.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _pulse.forward(from: 0);
-        });
-      }
-      _wasActive = active;
+      // A warning when a live connection is not encrypted.
+      final unencrypted =
+          !stopped && pcLinkState() == PcLinkState.notEncrypted;
 
       final Color dot;
       final String label;
@@ -1100,46 +1087,14 @@ class _PcStatusCornerState extends State<PcStatusCorner>
                       decoration: TextDecoration.underline)),
             ),
           ],
-          const SizedBox(width: 16),
-          AnimatedBuilder(
-            animation: _pulse,
-            builder: (context, child) {
-              final v = _pulse.value;
-              final scale = _pulse.isAnimating
-                  ? (v < .35 ? 1 + .28 * (v / .35) : 1.28 - .28 * ((v - .35) / .65))
-                  : 1.0;
-              return Transform.scale(scale: scale, child: child);
-            },
-            child: TweenAnimationBuilder<Color?>(
-              tween: ColorTween(
-                  end: unencrypted
-                      ? kColorWarn
-                      : (active ? PcColors.accent : PcColors.grey)),
-              duration: const Duration(milliseconds: 300),
-              builder: (context, color, _) => Icon(
-                unencrypted
-                    ? Icons.lock_open_rounded
-                    : Icons.lock_outline_rounded,
-                size: 14,
-                color: color,
-                shadows: active
-                    ? [
-                        Shadow(
-                            color: PcColors.accent.withOpacity(.65),
-                            blurRadius: 8)
-                      ]
-                    : null,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-              unencrypted
-                  ? 'Not encrypted'
-                  : (active ? 'Encrypted connection' : 'Encrypted'),
-              style: unencrypted
-                  ? textStyle.copyWith(color: kColorWarn)
-                  : textStyle),
+          // Encryption is only mentioned when it is missing.
+          if (unencrypted) ...[
+            const SizedBox(width: 16),
+            const Icon(Icons.lock_open_rounded, size: 14, color: kColorWarn),
+            const SizedBox(width: 6),
+            Text('Not encrypted',
+                style: textStyle.copyWith(color: kColorWarn)),
+          ],
         ],
       );
     });
@@ -1279,6 +1234,12 @@ class PcAmbientGlow extends StatelessWidget {
   }
 }
 
+/// Centred screens (Passcode, PC PIN setup): scroll without a scrollbar next
+/// to the card.
+Widget pcScrollNoBar(BuildContext context, Widget child) => ScrollConfiguration(
+    behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+    child: child);
+
 // ---------------------------------------------------------------------------
 // Centring: the home body sits under the 28px title bar and a 1px border, so its
 // centre is this much below the window's true centre.
@@ -1286,12 +1247,10 @@ const double kPcWindowCentreOffset = (kDesktopRemoteTabBarHeight + 1) / 2;
 
 /// This PC's own code with a copy button, so someone else can enter it to connect.
 class PcOwnCode extends StatelessWidget {
-  const PcOwnCode({Key? key, this.compact = false}) : super(key: key);
+  const PcOwnCode({Key? key}) : super(key: key);
 
-  /// Compact window: sits in the bottom bar, slightly larger and brighter label.
-  final bool compact;
-
-  static const height = 34.0;
+  /// Small line under the Connect button, in both window sizes.
+  static const height = 28.0;
 
   @override
   Widget build(BuildContext context) {
@@ -1299,53 +1258,55 @@ class PcOwnCode extends StatelessWidget {
     // Same height kept so the home layout does not move.
     if (pcIsPortable()) return const SizedBox(height: height);
     final id = gFFI.serverModel.serverId;
-    final codeSize = compact ? 18.0 : 19.0;
+    const codeSize = 14.5;
     return SizedBox(
-      height: compact ? 32 : height,
+      height: height,
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: id,
         builder: (context, value, _) {
           final code = value.text.trim();
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
-            children: [
-              Text("This PC's code",
-                  style: TextStyle(
-                      fontFamily: kPcUiFont,
-                      fontSize: compact ? 16 : 16.5,
-                      color: PcColors.soft)),
-              SizedBox(width: compact ? 8 : 10),
-              SelectableText(code.isEmpty ? '…' : code,
-                  style: TextStyle(
-                      fontFamily: kPcCodeFont,
-                      fontSize: codeSize,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: codeSize * (compact ? .05 : .07),
-                      color: PcColors.strong)),
-              const SizedBox(width: 4),
-              Tooltip(
-                message: translate('Copy'),
-                child: GestureDetector(
-                  onTap: code.isEmpty
-                      ? null
-                      : () {
-                          Clipboard.setData(
-                              ClipboardData(text: code.replaceAll(' ', '')));
-                          showToast(translate('Copied'));
-                        },
-                  child: SizedBox(
-                    width: compact ? 28 : 30,
-                    height: compact ? 28 : 30,
-                    child: Center(
-                        child: PcHoverIcon(
-                            icon: Icons.copy_rounded,
-                            size: compact ? 17 : 18,
-                            color: PcColors.soft)),
+          return FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text("This PC's code",
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: 13,
+                        color: PcColors.soft)),
+                const SizedBox(width: 8),
+                SelectableText(code.isEmpty ? '…' : code,
+                    style: const TextStyle(
+                        fontFamily: kPcCodeFont,
+                        fontSize: codeSize,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: codeSize * .06,
+                        color: PcColors.strong)),
+                const SizedBox(width: 2),
+                Tooltip(
+                  message: translate('Copy'),
+                  child: GestureDetector(
+                    onTap: code.isEmpty
+                        ? null
+                        : () {
+                            Clipboard.setData(
+                                ClipboardData(text: code.replaceAll(' ', '')));
+                            showToast(translate('Copied'));
+                          },
+                    child: const SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: Center(
+                          child: PcHoverIcon(
+                              icon: Icons.copy_rounded,
+                              size: 15,
+                              color: PcColors.soft)),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),
@@ -1354,11 +1315,34 @@ class PcOwnCode extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Compact window (small sizes): only the code field and Connect in the middle,
-// this PC's code, a status dot and a small gear along the bottom.
+// Compact window (small sizes): the code field, Connect and this PC's code in
+// the middle; a status dot and a small gear along the bottom.
 
 /// Below this home-body size the compact layout is used.
 bool pcIsCompact(BoxConstraints c) => c.maxWidth < 640 || c.maxHeight < 400;
+
+/// First launch: the smallest window that shows the whole compact home page
+/// (title bar, code field, Connect, this PC's code, status and gear).
+const kPcFirstWindowSize = Size(360, 290);
+
+/// The window cannot be made smaller than this.
+const kPcMinWindowSize = Size(340, 270);
+
+const _kAlwaysOnTopKey = 'pca-always-on-top';
+
+/// "Always on top" from the gear menu (saved per device, so on the stick too).
+bool pcAlwaysOnTop() {
+  try {
+    return bind.mainGetLocalOption(key: _kAlwaysOnTopKey) == 'Y';
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> pcSetAlwaysOnTop(bool on) async {
+  await windowManager.setAlwaysOnTop(on);
+  await bind.mainSetLocalOption(key: _kAlwaysOnTopKey, value: on ? 'Y' : '');
+}
 
 /// Height kept free at the bottom of the compact window for the bottom bar.
 const double kPcCompactBottomBar = 38;
@@ -1409,7 +1393,6 @@ class _PcStatusDotState extends State<PcStatusDot> {
           Get.find<RxBool>(tag: 'stop-service').value;
       final status = stateGlobal.svcStatus.value;
       final link = pcLinkState();
-      final active = !stopped && link == PcLinkState.encrypted;
       final unencrypted = !stopped && link == PcLinkState.notEncrypted;
       final Color dot;
       final String label;
@@ -1428,7 +1411,7 @@ class _PcStatusDotState extends State<PcStatusDot> {
       }
       return Tooltip(
         message:
-            '$label  \u00b7  ${unencrypted ? 'Not encrypted' : (active ? 'Encrypted connection' : 'Encrypted')}',
+            unencrypted ? '$label  ·  Not encrypted' : label,
         textStyle: TextStyle(
             fontFamily: kPcUiFont, fontSize: 12, color: PcColors.soft),
         decoration: BoxDecoration(
@@ -1602,6 +1585,15 @@ class _PcSideMenuState extends State<PcSideMenu>
                     padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
                     child: PcSkinPicker(onChanged: () => setState(() {})),
                   ),
+                  _PcSwitchRow(
+                    icon: Icons.push_pin_outlined,
+                    label: 'Always on top',
+                    value: pcAlwaysOnTop(),
+                    onChanged: (v) async {
+                      await pcSetAlwaysOnTop(v);
+                      if (mounted) setState(() {});
+                    },
+                  ),
                   if (widget.onShare != null) ...[
                     Padding(
                       padding: EdgeInsets.symmetric(vertical: 6, horizontal: 6),
@@ -1725,6 +1717,56 @@ class PcSkinPicker extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Gear menu row with a switch (does not close the menu).
+class _PcSwitchRow extends StatelessWidget {
+  const _PcSwitchRow(
+      {required this.icon,
+      required this.label,
+      required this.value,
+      required this.onChanged});
+  final IconData icon;
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onChanged(!value),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
+          child: Row(children: [
+            Icon(icon, size: 17, color: PcColors.text),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Text(label,
+                  style: const TextStyle(
+                      fontFamily: kPcUiFont,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      color: PcColors.text)),
+            ),
+            Transform.scale(
+              scale: .8,
+              child: Switch(
+                value: value,
+                onChanged: onChanged,
+                activeColor: PcColors.ink,
+                activeTrackColor: PcColors.accent,
+                inactiveThumbColor: PcColors.grey,
+                inactiveTrackColor: PcColors.edge,
+              ),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }
