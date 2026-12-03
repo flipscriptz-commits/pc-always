@@ -200,8 +200,12 @@ class ConnectionPage extends StatefulWidget {
       this.showPeers,
       this.peersTopInset = 0,
       this.compact = false,
-      this.bar = false})
+      this.bar = false,
+      this.onHelp})
       : super(key: key);
+
+  /// The "?" in the code field opens Help.
+  final VoidCallback? onHelp;
 
   /// Compact and short: code field and Connect side by side in one row.
   final bool bar;
@@ -900,105 +904,70 @@ class _ConnectionPageState extends State<ConnectionPage>
     );
   }
 
-  /// "Enter code" with a small yellow link icon while the field is empty, and
-  /// (full size) the "?" 12px after the text or the typed digits.
+  /// The field's own icons: a link icon on the left and a "?" on the right
+  /// that opens Help; "Enter code" centred while the field is empty.
   Widget _buildPcFieldOverlay() {
     final compact = widget.compact;
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: _idEditingController,
       builder: (context, value, _) => Obx(() {
         final focused = _idInputFocused.value;
-        final help = compact ? null : _buildPcHelpIcon();
-        if (value.text.isEmpty) {
-          return Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IgnorePointer(
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.link_rounded,
-                        size: compact ? 17 : 20,
-                        color: PcColors.accent.withOpacity(focused ? .45 : .7)),
-                    SizedBox(width: compact ? 8 : 10),
-                    Text('Enter code',
-                        style: TextStyle(
-                          fontFamily: kPcCodeFont,
-                          fontSize: compact ? 16 : 20,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: (compact ? 16 : 20) * .02,
-                          color: focused
-                              ? PcColors.grey
-                              : PcColors.soft,
-                        )),
-                  ]),
-                ),
-                if (help != null) ...[const SizedBox(width: 12 - 7), help],
-              ],
-            ),
-          );
-        }
-        if (help == null) return const SizedBox.shrink();
-        return LayoutBuilder(builder: (context, c) {
-          const size = 30.0, spacing = 30 * .14;
-          final tp = TextPainter(
-              text: TextSpan(
-                  text: value.text,
-                  style: const TextStyle(
+        return Stack(children: [
+          if (value.text.isEmpty)
+            Center(
+              child: IgnorePointer(
+                child: Text('Enter code',
+                    style: TextStyle(
                       fontFamily: kPcCodeFont,
-                      fontSize: size,
+                      fontSize: compact ? 16 : 20,
                       fontWeight: FontWeight.w600,
-                      letterSpacing: spacing)),
-              textDirection: TextDirection.ltr)
-            ..layout();
-          // Centred text; its width includes the spacing after the last digit.
-          final lastDigitRight = c.maxWidth / 2 + tp.width / 2 - spacing;
-          final left = (lastDigitRight + 12 - 7).clamp(0.0, c.maxWidth - 34);
-          return Stack(children: [
-            Positioned(left: left, top: 0, bottom: 0, child: Center(child: help)),
-          ]);
-        });
+                      letterSpacing: (compact ? 16 : 20) * .02,
+                      color: focused ? PcColors.grey : PcColors.soft,
+                    )),
+              ),
+            ),
+          Positioned(
+            left: 2,
+            top: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: Center(
+                child: Icon(Icons.link_rounded,
+                    size: compact ? 18 : 21,
+                    color: PcColors.accent.withOpacity(focused ? 1 : .8)),
+              ),
+            ),
+          ),
+          if (widget.onHelp != null)
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              child: Center(child: _buildPcHelpIcon()),
+            ),
+        ]);
       }),
     );
   }
 
   Widget _buildPcHelpIcon() {
-    // The text style lives on the span: Tooltip does not allow both a
-    // richMessage and a textStyle.
-    final help = TextSpan(
-        style: TextStyle(
-            fontFamily: kPcUiFont,
-            fontSize: 12.5,
-            height: 1.5,
-            color: PcColors.soft),
-        children: [
-      TextSpan(text: 'Open PC Always on the PC you want to reach.\nIts code is shown under the '),
-      TextSpan(
-          text: 'Connect',
-          style: TextStyle(fontWeight: FontWeight.w600, color: PcColors.strong)),
-      TextSpan(text: ' button,\nnext to "This PC\'s code".'),
-    ]);
     return Tooltip(
-                richMessage: help,
-                triggerMode: TooltipTriggerMode.tap,
-                showDuration: const Duration(seconds: 8),
-                preferBelow: true,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: PcColors.bg,
-                  border: Border.all(color: PcColors.edge),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: SizedBox(
-                  width: 34,
-                  height: 34,
-                  child: Center(
-                    child: PcHoverIcon(
-                        icon: Icons.help_outline_rounded,
-                        size: 20,
-                        color: PcColors.soft),
-                  ),
-                ),
+      message: 'Help',
+      waitDuration: const Duration(milliseconds: 500),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(17),
+        onTap: widget.onHelp,
+        child: SizedBox(
+          width: 34,
+          height: 34,
+          child: Center(
+            child: PcHoverIcon(
+                icon: Icons.help_outline_rounded,
+                size: widget.compact ? 18 : 20,
+                color: PcColors.soft),
+          ),
+        ),
+      ),
     );
   }
 }

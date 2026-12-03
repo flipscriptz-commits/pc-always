@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/consts.dart';
@@ -565,15 +566,37 @@ class _PcConnectButtonState extends State<PcConnectButton>
 
   @override
   Widget build(BuildContext context) {
+    final a2 = PcSkin.current.accent2;
+    final radius = BorderRadius.circular(widget.compact ? 12 : 14);
     return Center(
       child: AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       width: _width,
       height: widget.compact ? 44 : 50,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(widget.compact ? 12 : 14),
-        // Hover: a thin ring and a soft glow.
-        boxShadow: _hover && !widget.compact
+        borderRadius: radius,
+        // Gradient skins: accent into accent2, mostly accent2.
+        gradient: a2 == null
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [PcColors.accent, a2, a2],
+                stops: const [0, .45, 1]),
+        // Gradient skins: always a soft glow, stronger on hover.
+        boxShadow: a2 != null
+            ? [
+                BoxShadow(
+                    color: a2.withOpacity(_hover ? .65 : .45),
+                    blurRadius: _hover ? 24 : 16,
+                    offset: const Offset(0, 4)),
+                if (_hover)
+                  BoxShadow(
+                      color: PcColors.accent.withOpacity(.35),
+                      spreadRadius: 1),
+              ]
+            // Hover: a thin ring and a soft glow.
+            : _hover && !widget.compact
             ? [
                 BoxShadow(
                     color: PcColors.accent.withOpacity(.2), spreadRadius: 1.5),
@@ -588,7 +611,8 @@ class _PcConnectButtonState extends State<PcConnectButton>
         onPressed: widget.onPressed,
         onHover: _setHover,
         style: ElevatedButton.styleFrom(
-          backgroundColor: PcColors.accent,
+          backgroundColor: a2 == null ? PcColors.accent : Colors.transparent,
+          shadowColor: Colors.transparent,
           foregroundColor: PcColors.ink,
           elevation: 0,
           minimumSize: Size(_width, widget.compact ? 44 : 50),
@@ -1012,10 +1036,15 @@ class _PcPinNote extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Bottom-left status: dot + Ready (and a warning if not encrypted).
+// Bottom-left status bar: "● Ready | 🔒 Encrypted", from the real status.
+// "Not encrypted" (orange) if a live connection is not encrypted; no lock
+// part while not connected to the server.
 
 class PcStatusCorner extends StatefulWidget {
-  const PcStatusCorner({Key? key}) : super(key: key);
+  const PcStatusCorner({Key? key, this.small = false}) : super(key: key);
+
+  /// Smaller text for the compact layouts.
+  final bool small;
 
   @override
   State<PcStatusCorner> createState() => _PcStatusCornerState();
@@ -1041,8 +1070,12 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
 
   @override
   Widget build(BuildContext context) {
-    final textStyle =
-        TextStyle(fontFamily: kPcUiFont, fontSize: 14, color: PcColors.grey);
+    final small = widget.small;
+    final textStyle = TextStyle(
+        fontFamily: kPcUiFont,
+        fontSize: small ? 12 : 13.5,
+        fontWeight: FontWeight.w500,
+        color: PcColors.text);
     return Obx(() {
       final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
           Get.find<RxBool>(tag: 'stop-service').value;
@@ -1067,12 +1100,17 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
         label = translate('not_ready_status');
       }
 
+      final ready = !stopped && status == SvcStatus.ready;
+      final sep = Padding(
+        padding: EdgeInsets.symmetric(horizontal: small ? 7 : 9),
+        child: Container(width: 1, height: small ? 11 : 13, color: PcColors.border),
+      );
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 9.5,
-            height: 9.5,
+            width: small ? 8 : 9.5,
+            height: small ? 8 : 9.5,
             decoration: BoxDecoration(
               color: dot,
               shape: BoxShape.circle,
@@ -1091,13 +1129,19 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
                       decoration: TextDecoration.underline)),
             ),
           ],
-          // Encryption is only mentioned when it is missing.
           if (unencrypted) ...[
-            const SizedBox(width: 16),
-            const Icon(Icons.lock_open_rounded, size: 14, color: kColorWarn),
-            const SizedBox(width: 6),
+            sep,
+            Icon(Icons.lock_open_rounded,
+                size: small ? 12 : 14, color: kColorWarn),
+            const SizedBox(width: 5),
             Text('Not encrypted',
                 style: textStyle.copyWith(color: kColorWarn)),
+          ] else if (ready) ...[
+            sep,
+            Icon(Icons.lock_rounded,
+                size: small ? 12 : 14, color: PcColors.accent),
+            const SizedBox(width: 5),
+            Text('Encrypted', style: textStyle),
           ],
         ],
       );
@@ -1306,6 +1350,34 @@ class _PcNetworkBackgroundState extends State<PcNetworkBackground> {
 
   @override
   Widget build(BuildContext context) {
+    final asset = PcSkin.current.bgAsset;
+    if (asset != null) {
+      // A picture (Electric Blue's streaks) that drifts a few pixels to and
+      // fro; slightly enlarged so its edges never show.
+      final picture = RepaintBoundary(
+        child: Transform.scale(
+          scale: 1.06,
+          child: SvgPicture.asset(asset,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity),
+        ),
+      );
+      return IgnorePointer(
+        child: ClipRect(
+          child: ValueListenableBuilder<double>(
+            valueListenable: _phase,
+            child: picture,
+            builder: (context, p, child) {
+              final a = p * 2 * math.pi;
+              return Transform.translate(
+                  offset: Offset(14 * math.sin(a), 8 * math.cos(a)),
+                  child: child);
+            },
+          ),
+        ),
+      );
+    }
     return IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(
@@ -1543,6 +1615,9 @@ void pcShowNotice(String text,
   });
 }
 
+const kPcStickOnlyNote =
+    'This stick connects out only. To reach this PC remotely, install PC Always.';
+
 class PcOwnCode extends StatelessWidget {
   const PcOwnCode({Key? key}) : super(key: key);
 
@@ -1551,9 +1626,24 @@ class PcOwnCode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The USB stick copy only connects out: it has no code of its own.
-    // Same height kept so the home layout does not move.
-    if (pcIsPortable()) return const SizedBox(height: height);
+    // The USB stick copy only connects out: it has no code of its own, so
+    // this line says so instead (same height, so the layout does not move).
+    if (pcIsPortable()) {
+      return SizedBox(
+        height: height,
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(kPcStickOnlyNote,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontFamily: kPcUiFont,
+                    fontSize: 11.5,
+                    color: PcColors.muted)),
+          ),
+        ),
+      );
+    }
     final id = gFFI.serverModel.serverId;
     const codeSize = 14.5;
     return SizedBox(

@@ -19,6 +19,7 @@ import 'package:flutter_hbb/desktop/widgets/pc_paired_devices.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_about.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart';
 import 'package:flutter_hbb/utils/pc_session_security.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
@@ -177,9 +178,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
-  /// Bottom-right logo size (1 = the original header logo).
-  static const double _pcCornerLogoScale = .63;
-
   /// Same field state (typed code, focus) in the full and compact layouts.
   final GlobalKey _pcConnectionKey = GlobalKey();
 
@@ -213,19 +211,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               belowConnect: buildPcHelpCards(context),
               showPeers: _showPeers,
               peersTopInset: 52,
+              onHelp: () => _showHelp.value = true,
             ),
           ),
           Positioned(left: 0, right: 0, top: 0, child: buildPcHeader(context)),
-          const Positioned(left: 18, bottom: 13, child: PcStatusCorner()),
-          // Small "signature" logo in the bottom-right corner.
           Obx(() => _showPeers.value
               ? const SizedBox.shrink()
-              : Positioned(
-                  right: 14 - PcAlwaysLogo.trailingSpace(_pcCornerLogoScale),
-                  bottom: 12,
-                  child: const IgnorePointer(
-                      child: PcAlwaysLogo(scale: _pcCornerLogoScale)),
-                )),
+              : const Positioned(left: 18, bottom: 16, child: PcStatusCorner())),
+          // Shortcut tiles for the most-used PCs (the only logo is the small
+          // one in the title bar).
+          Obx(() => _showPeers.value
+              ? const SizedBox.shrink()
+              : const Positioned(right: 14, bottom: 12, child: PcQuickTiles())),
           buildPcSideMenu(context, constraints, compact: false),
           buildPcHelpView(),
           buildPcPinSetup(),
@@ -259,8 +256,23 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             peersTopInset: 8,
             compact: true,
             bar: pcIsBar(constraints),
+            onHelp: () => _showHelp.value = true,
           ),
         ),
+        // Tiles above the bottom bar when there is room (not in the bar).
+        if (constraints.maxHeight >= 380)
+          Obx(() => _showPeers.value
+              ? const SizedBox.shrink()
+              : Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: kPcCompactBottomBar + 6,
+                  child: const Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: PcQuickTiles(small: true))),
+                )),
         Obx(() => _showPeers.value
             ? const SizedBox.shrink()
             : Positioned(
@@ -270,7 +282,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 height: kPcCompactBottomBar - 6,
                 child: Row(
                   children: [
-                    const PcStatusDot(),
+                    const PcStatusCorner(small: true),
                     if (pcIsBar(constraints))
                       const Expanded(child: Center(child: PcOwnCode()))
                     else

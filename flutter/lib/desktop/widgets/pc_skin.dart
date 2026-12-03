@@ -13,6 +13,8 @@ class PcSkin {
     required this.bg,
     required this.accent,
     required this.onAccent,
+    this.accent2,
+    this.bgAsset,
   });
 
   final String id;
@@ -27,8 +29,23 @@ class PcSkin {
   /// Text and icons drawn on the accent (the Connect button).
   final Color onAccent;
 
+  /// Second colour of the Connect button's gradient (null: plain accent).
+  final Color? accent2;
+
+  /// Background picture (an SVG asset) drawn instead of the network pattern.
+  final String? bgAsset;
+
   static const _ink = Color(0xFF0B0B0C);
 
+  /// The default: deep navy, light diagonal streaks, a blue gradient Connect.
+  static const electricBlue = PcSkin(
+      id: 'electric-blue',
+      name: 'Electric Blue',
+      bg: Color(0xFF07152E),
+      accent: Color(0xFF55ACEE),
+      accent2: Color(0xFF4267B2),
+      onAccent: Colors.white,
+      bgAsset: 'assets/pc_electric_bg.svg');
   static const yellow = PcSkin(
       id: 'yellow',
       name: 'Black & Yellow',
@@ -67,6 +84,7 @@ class PcSkin {
       onAccent: _ink);
 
   static const all = [
+    electricBlue,
     yellow,
     blue,
     turquoiseCoral,
@@ -75,7 +93,7 @@ class PcSkin {
     midnightLime
   ];
 
-  static PcSkin _current = yellow;
+  static PcSkin _current = electricBlue;
   static PcSkin get current => _current;
 
   /// Bumped on every change, so painters know to repaint.
@@ -84,13 +102,14 @@ class PcSkin {
   static const _key = 'pca-skin';
 
   /// Reads the saved skin. Call once at start-up, before the first frame.
-  /// A skin that no longer exists falls back to Black & Yellow.
+  /// No choice yet, or a skin that no longer exists: Electric Blue.
   static void load() {
     try {
       final id = bind.mainGetLocalOption(key: _key);
-      _current = all.firstWhere((s) => s.id == id, orElse: () => yellow);
+      _current =
+          all.firstWhere((s) => s.id == id, orElse: () => electricBlue);
     } catch (_) {
-      _current = yellow;
+      _current = electricBlue;
     }
   }
 

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart' show pcCountUse;
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/desktop/widgets/refresh_wrapper.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_skin.dart';
@@ -2631,6 +2632,10 @@ connect(BuildContext context, String id,
     bool? isSharedPassword,
     String loginMethod = ''}) async {
   if (id == '') return;
+  // PC Always: the home tiles show the most-used PCs.
+  if (!isFileTransfer && !isViewCamera && !isTerminal && !isTcpTunneling) {
+    pcCountUse(id);
+  }
   if ((!isDesktop || desktopType == DesktopType.main) && !pcKeepCodeFieldEmpty) {
     try {
       if (Get.isRegistered<IDTextEditingController>()) {
