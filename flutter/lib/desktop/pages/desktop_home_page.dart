@@ -307,6 +307,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// Existing install/update/permission prompts and the preset-password warning,
   /// shown near the bottom of the home screen only when they apply.
   Widget buildPcHelpCards(BuildContext context) {
+    // The USB stick copy only connects out: install, service and permission
+    // prompts do not apply to it.
+    if (pcIsPortable()) return const SizedBox.shrink();
     return ChangeNotifierProvider.value(
       value: gFFI.serverModel,
       child: Column(
@@ -861,6 +864,24 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     if (bind.mainGetBuildinOption(key: kOptionHideHelpCards) == 'Y' &&
         content != 'install_daemon_tip') {
       return const SizedBox();
+    }
+    // PC Always home: the same prompts as a small dark card in our style.
+    if (!bind.isIncomingOnly() && !bind.isOutgoingOnly()) {
+      if (content.isEmpty && title.isEmpty) return const SizedBox.shrink();
+      return PcNoticeCard(
+        title: title.isEmpty ? '' : translate(title),
+        text: content.isEmpty ? '' : translate(content),
+        button: btnText.isEmpty ? '' : translate(btnText),
+        onPressed: onPressed,
+        onClose: closeButton == true
+            ? () async {
+                if (closeOption != null) {
+                  await bind.mainSetLocalOption(key: closeOption, value: 'N');
+                }
+                setState(() => isCardClosed = true);
+              }
+            : null,
+      );
     }
     void closeCard() async {
       if (closeOption != null) {

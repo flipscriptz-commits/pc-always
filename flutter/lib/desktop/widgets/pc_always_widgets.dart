@@ -1100,6 +1100,101 @@ class _PcStatusCornerState extends State<PcStatusCorner>
 // ---------------------------------------------------------------------------
 // Very subtle ambient glow (about 6% at its centre), blurred, behind everything.
 
+/// Install, service, update and permission prompts on the home screen: a small
+/// dark card with a yellow button, under the Connect button.
+class PcNoticeCard extends StatelessWidget {
+  const PcNoticeCard({
+    Key? key,
+    required this.title,
+    required this.text,
+    required this.button,
+    required this.onPressed,
+    this.onClose,
+  }) : super(key: key);
+
+  final String title, text, button;
+  final VoidCallback onPressed;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 360),
+        margin: const EdgeInsets.only(top: 16),
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        decoration: BoxDecoration(
+          color: PcColors.input,
+          border: Border.all(color: PcColors.edge),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const Icon(Icons.info_outline_rounded,
+                size: 18, color: PcColors.yellow),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (title.isNotEmpty)
+                    Text(title,
+                        style: const TextStyle(
+                            fontFamily: kPcUiFont,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white)),
+                  if (text.isNotEmpty)
+                    Text(text,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontFamily: kPcUiFont,
+                            fontSize: 12,
+                            height: 1.4,
+                            color: PcColors.muted)),
+                ],
+              ),
+            ),
+            if (button.isNotEmpty) ...[
+              const SizedBox(width: 10),
+              SizedBox(
+                height: 32,
+                child: ElevatedButton(
+                  onPressed: onPressed,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: PcColors.yellow,
+                    foregroundColor: PcColors.ink,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8)),
+                    textStyle: const TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800),
+                  ),
+                  child: Text(button),
+                ),
+              ),
+            ],
+            if (onClose != null)
+              IconButton(
+                onPressed: onClose,
+                splashRadius: 14,
+                iconSize: 16,
+                color: PcColors.muted,
+                icon: const Icon(Icons.close_rounded),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class PcAmbientGlow extends StatelessWidget {
   const PcAmbientGlow({Key? key}) : super(key: key);
 
