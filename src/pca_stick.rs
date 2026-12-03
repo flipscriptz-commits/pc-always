@@ -644,16 +644,6 @@ mod dpapi {
 mod tests {
     use super::*;
 
-    /// Needs real drives: `cargo test -- --ignored --nocapture`.
-    #[cfg(windows)]
-    #[test]
-    #[ignore]
-    fn probe_drives() {
-        for d in ['C', 'D', 'E', 'F', 'G'] {
-            println!("{}: {:?}", d, probe(d));
-        }
-    }
-
     #[test]
     fn hex_round_trip() {
         let b = vec![0u8, 1, 0xab, 0xff];
