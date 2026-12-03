@@ -185,6 +185,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         // children when hidden, which would otherwise shrink the stack to 0x0.
         fit: StackFit.expand,
         children: [
+          const Positioned.fill(child: PcSmokeBackground()),
           const Positioned.fill(child: PcWindowDragArea()),
           // Ambient glow, centred just above the code field.
           Positioned.fill(
@@ -237,6 +238,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return Stack(
       fit: StackFit.expand,
       children: [
+        const Positioned.fill(child: PcSmokeBackground()),
         const Positioned.fill(child: PcWindowDragArea()),
         Positioned.fill(
           child: ConnectionPage(
