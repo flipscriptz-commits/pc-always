@@ -8,7 +8,7 @@ import 'package:flutter_hbb/pc_build_info.dart';
 Future<void> showPcAboutDialog(BuildContext context) {
   return showDialog(
     context: context,
-    barrierColor: Colors.black.withOpacity(PcSkin.current.light ? .35 : .85),
+    barrierColor: Colors.black.withOpacity(.85),
     builder: (context) => const _PcAboutDialog(),
   );
 }

@@ -22,30 +22,28 @@ import 'pc_skin.dart';
 export 'pc_skin.dart';
 
 /// Colours of the current skin (see pc_skin.dart). Read them in build or
-/// paint, never in a const.
+/// paint, never in a const. Every skin is dark; panels and borders are the
+/// skin's background lifted towards white by fixed steps.
 class PcColors {
-  static bool get _light => PcSkin.current.light;
-  static Color get bg => _light ? const Color(0xFFF4F4F5) : const Color(0xFF0A0A0A);
-  static Color get input => _light ? Colors.white : const Color(0xFF111111);
-  static Color get edge => _light ? const Color(0xFFDCDCDF) : const Color(0xFF262626);
-  static Color get border => _light ? const Color(0xFFD2D2D6) : const Color(0xFF2A2A2A);
-  static Color get text => _light ? const Color(0xFF1F1F22) : const Color(0xFFE0E0E0);
-  static Color get muted => _light ? const Color(0xFF66666C) : const Color(0xFF9A9A9A);
-  static Color get grey => _light ? const Color(0xFF74747A) : const Color(0xFF8E8E8E);
+  static Color get bg => PcSkin.current.bg;
+  static Color get input => PcSkin.lift(.0286);
+  static Color get hover => PcSkin.lift(.057);
+  static Color get edge => PcSkin.lift(.114);
+  static Color get border => PcSkin.lift(.13);
+  static const text = Color(0xFFE0E0E0);
+  static const muted = Color(0xFF9A9A9A);
+  static const grey = Color(0xFF8E8E8E);
 
-  /// Headings and the codes: white on dark skins, near-black on Light.
-  static Color get strong => _light ? const Color(0xFF0A0A0A) : Colors.white;
+  /// Headings and the codes.
+  static const strong = Colors.white;
 
   /// Body text in cards and dialogs.
-  static Color get soft => _light ? const Color(0xFF3F3F46) : const Color(0xFFC8C8C8);
+  static const soft = Color(0xFFC8C8C8);
 
   /// Placeholder text.
-  static Color get hint => _light ? const Color(0xFFAEAEB4) : const Color(0xFF3A3A3A);
+  static const hint = Color(0xFF3A3A3A);
 
-  /// Row hover in menus.
-  static Color get hover => _light ? const Color(0xFFEBEBEE) : const Color(0xFF181818);
-
-  /// The skin's accent (was the brand yellow).
+  /// The skin's accent (was the brand yellow); the logo uses it too.
   static Color get accent => PcSkin.current.accent;
 
   /// Text and icons on the accent.
@@ -53,9 +51,6 @@ class PcColors {
 
   /// Online status; the same on every skin.
   static const green = Color(0xFF22C55E);
-
-  /// Brand yellow: the logo only, on every skin.
-  static const brand = Color(0xFFFFD500);
 }
 
 const kPcUiFont = 'Inter';
@@ -134,11 +129,8 @@ class PcTaperedLine extends StatefulWidget {
       this.focused = true,
       this.shimmer = false,
       this.height = 3,
-      this.brand = false})
+})
       : super(key: key);
-
-  /// Logo line: always the brand yellow, whatever the skin.
-  final bool brand;
 
   /// Focused: full brightness with a soft glow. Otherwise dimmed.
   final bool focused;
@@ -186,7 +178,7 @@ class _PcTaperedLineState extends State<PcTaperedLine>
                   opacity: .55 + .45 * f,
                   glow: f,
                   shimmer: shimmer,
-                  color: widget.brand ? PcColors.brand : PcColors.accent),
+                  color: PcColors.accent),
             ),
           );
         },
@@ -199,7 +191,9 @@ class _PcTaperedLineState extends State<PcTaperedLine>
 // Wi-Fi mark: dot + three arcs tilted 35 deg right, yellow -> white, beaming.
 
 class _WifiMarkPainter extends CustomPainter {
-  _WifiMarkPainter(this.seconds, [this.scale = 1]);
+  _WifiMarkPainter(this.seconds, [this.scale = 1])
+      : skin = PcSkin.generation;
+  final int skin;
 
   /// Seconds into the 3.5 s beaming cycle, or null for the resting state.
   final double? seconds;
@@ -207,8 +201,17 @@ class _WifiMarkPainter extends CustomPainter {
 
   static const center = Offset(9, 33);
   static const radii = [11.0, 19.5, 28.0];
-  static const colors = [Color(0xFFFFD500), Color(0xFFFFEA80), Color(0xFFFFFFFF)];
-  static const glows = [Color(0xD9FFD500), Color(0xBFFFEA80), Color(0xB3FFFFFF)];
+  // Accent -> lighter accent -> white, from the dot outwards.
+  static List<Color> get colors => [
+        PcColors.accent,
+        Color.lerp(PcColors.accent, Colors.white, .5)!,
+        Colors.white
+      ];
+  static List<Color> get glows => [
+        PcColors.accent.withOpacity(.85),
+        Color.lerp(PcColors.accent, Colors.white, .5)!.withOpacity(.75),
+        Colors.white.withOpacity(.7)
+      ];
   static const base = [1.0, .92, .88];
 
   double _beam(int part) {
@@ -226,6 +229,7 @@ class _WifiMarkPainter extends CustomPainter {
     canvas.scale(scale);
     const dir = (-90 + 35) * math.pi / 180;
     const half = math.pi / 4;
+    final colors = _WifiMarkPainter.colors, glows = _WifiMarkPainter.glows;
     for (var i = 0; i < 3; i++) {
       final rect = Rect.fromCircle(center: center, radius: radii[i]);
       final b = _beam(i + 1);
@@ -259,16 +263,16 @@ class _WifiMarkPainter extends CustomPainter {
           center,
           3.9,
           Paint()
-            ..color = PcColors.brand.withOpacity(.9 * d)
+            ..color = PcColors.accent.withOpacity(.9 * d)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
     }
-    canvas.drawCircle(center, 3.9, Paint()..color = PcColors.brand);
+    canvas.drawCircle(center, 3.9, Paint()..color = PcColors.accent);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(_WifiMarkPainter old) =>
-      old.seconds != seconds || old.scale != scale;
+      old.seconds != seconds || old.scale != scale || old.skin != skin;
 }
 
 class PcWifiMark extends StatefulWidget {
@@ -316,13 +320,14 @@ class _PcWifiMarkState extends State<PcWifiMark>
 }
 
 // ---------------------------------------------------------------------------
-// Logo: "PC" (solid yellow, thin white inner edge) + Wi-Fi mark + "ALWAYS"
-// with the accent line. Drawn at the requested scale, so it stays sharp.
+// Logo: "PC" (solid accent, thin white inner edge) + Wi-Fi mark + "ALWAYS"
+// with the accent line. Follows the skin's accent. Drawn at the requested scale, so it stays sharp.
 
-/// Paints "PC" in solid yellow, then a 1px white edge just inside the letters.
+/// Paints "PC" in the accent, then a 1px white edge just inside the letters.
 class _PcLettersPainter extends CustomPainter {
-  _PcLettersPainter(this.style);
+  _PcLettersPainter(this.style) : skin = PcSkin.generation;
   final TextStyle style;
+  final int skin;
 
   TextPainter _layout(Paint paint) => TextPainter(
       text: TextSpan(text: 'PC', style: style.copyWith(foreground: paint)),
@@ -331,7 +336,7 @@ class _PcLettersPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    _layout(Paint()..color = PcColors.brand).paint(canvas, Offset.zero);
+    _layout(Paint()..color = PcColors.accent).paint(canvas, Offset.zero);
     final f = style.fontSize ?? 70;
     canvas.saveLayer(
         Rect.fromLTWH(-f * .2, -f * .2, size.width + f * .6, size.height + f * .4),
@@ -352,7 +357,8 @@ class _PcLettersPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PcLettersPainter old) => old.style != style;
+  bool shouldRepaint(_PcLettersPainter old) =>
+      old.style != style || old.skin != skin;
 }
 
 class PcAlwaysLogo extends StatelessWidget {
@@ -424,7 +430,7 @@ class PcAlwaysLogo extends StatelessWidget {
                   SizedBox(height: 9 * k),
                   Padding(
                     padding: EdgeInsets.only(right: alwaysSize * _tracking),
-                    child: PcTaperedLine(focused: true, height: 3 * k, brand: true),
+                    child: PcTaperedLine(focused: true, height: 3 * k),
                   ),
                 ],
               ),
@@ -1243,8 +1249,6 @@ class PcAmbientGlow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The glow is for the dark skins; on Light its blurred edge shows as a ring.
-    if (PcSkin.current.light) return const SizedBox.shrink();
     return IgnorePointer(
       child: ImageFiltered(
         imageFilter: ui.ImageFilter.blur(sigmaX: 36, sigmaY: 36),
@@ -1534,7 +1538,7 @@ class _PcSideMenuState extends State<PcSideMenu>
         border: Border(left: BorderSide(color: PcColors.edge)),
         boxShadow: [
           BoxShadow(
-              color: Colors.black.withOpacity(PcSkin.current.light ? .12 : .6),
+              color: Colors.black.withOpacity(.6),
               blurRadius: 30,
               offset: const Offset(-6, 0))
         ],
@@ -1668,9 +1672,6 @@ class PcSkinPicker extends StatelessWidget {
   const PcSkinPicker({Key? key, this.onChanged}) : super(key: key);
   final VoidCallback? onChanged;
 
-  static const _bgDark = Color(0xFF0A0A0A);
-  static const _bgLight = Color(0xFFF4F4F5);
-
   @override
   Widget build(BuildContext context) {
     return Wrap(
@@ -1706,11 +1707,9 @@ class PcSkinPicker extends StatelessWidget {
                     child: Container(
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: s.light ? _bgLight : _bgDark,
+                        color: s.bg,
                         border: Border.all(
-                            color: s.light
-                                ? const Color(0xFFD2D2D6)
-                                : const Color(0xFF2A2A2A)),
+                            color: Color.lerp(s.bg, Colors.white, .18)!),
                       ),
                       alignment: Alignment.center,
                       child: Container(
