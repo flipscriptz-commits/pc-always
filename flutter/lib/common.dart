@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/desktop/widgets/refresh_wrapper.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_skin.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
@@ -248,10 +249,10 @@ class MyTheme {
   MyTheme._();
 
   static const Color grayBg = Color(0xFFEFEFF2);
-  // PC Always brand: yellow on black.
-  static const Color accent = Color(0xFFFFD500);
-  static const Color accent50 = Color(0x77FFD500);
-  static const Color accent80 = Color(0xAAFFD500);
+  // PC Always: the accent of the current colour skin (yellow by default).
+  static Color get accent => PcSkin.current.accent;
+  static Color get accent50 => accent.withAlpha(0x77);
+  static Color get accent80 => accent.withAlpha(0xAA);
   static const Color brandBlack = Color(0xFF0D0D0D);
   static const Color canvasColor = Color(0xFF212121);
   static const Color border = Color(0xFFCCCCCC);
@@ -259,7 +260,7 @@ class MyTheme {
   static const Color darkGray = Color.fromARGB(255, 148, 148, 148);
   static const Color cmIdColor = Color(0xFF21790B);
   static const Color dark = Colors.black87;
-  static const Color button = Color(0xFFFFD500);
+  static Color get button => PcSkin.current.accent;
   static const Color hoverBorder = Color(0xFF999999);
 
   // ListTile
@@ -370,7 +371,7 @@ class MyTheme {
     }),
   );
 
-  static ThemeData lightTheme = ThemeData(
+  static ThemeData get lightTheme => ThemeData(
     // https://stackoverflow.com/questions/77537315/after-upgrading-to-flutter-3-16-the-app-bar-background-color-button-size-and
     useMaterial3: false,
     brightness: Brightness.light,
@@ -477,7 +478,7 @@ class MyTheme {
       TabbarTheme.light,
     ],
   );
-  static ThemeData darkTheme = ThemeData(
+  static ThemeData get darkTheme => ThemeData(
     useMaterial3: false,
     brightness: Brightness.dark,
     hoverColor: Color(0xFF1A1A1A),
@@ -507,7 +508,7 @@ class MyTheme {
             ),
           )
         : null,
-    textTheme: const TextTheme(
+    textTheme: TextTheme(
       titleLarge: TextStyle(fontSize: 19),
       titleSmall: TextStyle(fontSize: 14),
       bodySmall: TextStyle(fontSize: 12, height: 1.25),
@@ -591,8 +592,8 @@ class MyTheme {
   );
 
   static ThemeMode getThemeModePreference() {
-    // PC Always uses one dark design everywhere; the stored preference is ignored.
-    return ThemeMode.dark;
+    // PC Always: the colour skin decides; the stored preference is ignored.
+    return PcSkin.current.light ? ThemeMode.light : ThemeMode.dark;
   }
 
   static Future<void> changeDarkMode(ThemeMode mode) async {
@@ -943,7 +944,7 @@ class OverlayDialogManager {
                                   style: flatButtonStyle,
                                   onPressed: cancel,
                                   child: Text(translate('Cancel'),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           color: MyTheme.accent)))))
                 ])),
         onCancel: showCancel ? cancel : null,

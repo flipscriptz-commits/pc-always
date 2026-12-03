@@ -181,23 +181,23 @@ class _PcCodeCardState extends State<PcCodeCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Icon(_waiting ? Icons.hourglass_top_rounded : widget.icon,
-                size: 30, color: PcColors.yellow),
+                size: 30, color: PcColors.accent),
             const SizedBox(height: 10),
             Text(widget.title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                     fontFamily: kPcUiFont,
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white)),
+                    color: PcColors.strong)),
             const SizedBox(height: 6),
             Text(widget.subtitle,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                     fontFamily: kPcUiFont,
                     fontSize: 13,
                     height: 1.45,
-                    color: Color(0xFFB4B4B4))),
+                    color: PcColors.soft)),
             const SizedBox(height: 20),
             _field(),
             SizedBox(
@@ -245,7 +245,7 @@ class _PcCodeCardState extends State<PcCodeCard> {
                 backgroundColor: PcColors.bg,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                    side: const BorderSide(color: PcColors.edge),
+                    side: BorderSide(color: PcColors.edge),
                     borderRadius: BorderRadius.circular(16)),
                 child: body,
               )
@@ -267,9 +267,9 @@ class _PcCodeCardState extends State<PcCodeCard> {
             child: Checkbox(
               value: widget.remember,
               onChanged: (v) => widget.onRemember?.call(v ?? false),
-              activeColor: PcColors.yellow,
+              activeColor: PcColors.accent,
               checkColor: PcColors.ink,
-              side: const BorderSide(color: Color(0xFF5A5A5A), width: 1.5),
+              side: BorderSide(color: PcColors.grey, width: 1.5),
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               visualDensity: VisualDensity.compact,
             ),
@@ -277,7 +277,7 @@ class _PcCodeCardState extends State<PcCodeCard> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(widget.rememberLabel!,
-                style: const TextStyle(
+                style: TextStyle(
                     fontFamily: kPcUiFont, fontSize: 13, color: PcColors.text)),
           ),
         ]),
@@ -296,22 +296,22 @@ class _PcCodeCardState extends State<PcCodeCard> {
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       textAlign: TextAlign.center,
-      cursorColor: PcColors.yellow,
+      cursorColor: PcColors.accent,
       enableSuggestions: false,
       autocorrect: false,
       onSubmitted: (_) => _submit(),
-      style: const TextStyle(
+      style: TextStyle(
           fontFamily: kPcCodeFont,
           fontSize: 24,
           fontWeight: FontWeight.w600,
           letterSpacing: 24 * .3,
-          color: Colors.white),
+          color: PcColors.strong),
       decoration: InputDecoration(
         counterText: '',
         hintText: _locked ? null : '••••••',
-        hintStyle: const TextStyle(color: Color(0xFF3A3A3A)),
+        hintStyle: TextStyle(color: PcColors.hint),
         filled: true,
-        fillColor: _locked ? const Color(0xFF0D0D0D) : PcColors.input,
+        fillColor: _locked ? PcColors.input : PcColors.input,
         contentPadding: const EdgeInsets.symmetric(vertical: 12),
         enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
@@ -321,10 +321,10 @@ class _PcCodeCardState extends State<PcCodeCard> {
                     : PcColors.edge)),
         disabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFF1C1C1C))),
+            borderSide: BorderSide(color: PcColors.edge)),
         focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: PcColors.yellow)),
+            borderSide: BorderSide(color: PcColors.accent)),
       ),
     );
   }
@@ -342,10 +342,10 @@ class _PcCodeCardState extends State<PcCodeCard> {
               fontFamily: kPcUiFont, fontSize: 14, fontWeight: FontWeight.w600),
         ).copyWith(
           foregroundColor: WidgetStateProperty.resolveWith((s) =>
-              s.contains(WidgetState.hovered) ? PcColors.yellow : Colors.white),
+              s.contains(WidgetState.hovered) ? PcColors.accent : PcColors.strong),
           side: WidgetStateProperty.resolveWith((s) => BorderSide(
               color: s.contains(WidgetState.hovered)
-                  ? PcColors.yellow
+                  ? PcColors.accent
                   : PcColors.edge)),
         ),
         child: const Text('Cancel'),
@@ -360,10 +360,10 @@ class _PcCodeCardState extends State<PcCodeCard> {
       child: ElevatedButton(
         onPressed: enabled ? _submit : null,
         style: ElevatedButton.styleFrom(
-          backgroundColor: PcColors.yellow,
+          backgroundColor: PcColors.accent,
           foregroundColor: PcColors.ink,
-          disabledBackgroundColor: const Color(0xFF2A2716),
-          disabledForegroundColor: const Color(0xFF6B6440),
+          disabledBackgroundColor: PcColors.accent.withOpacity(.18),
+          disabledForegroundColor: PcColors.muted,
           elevation: 0,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

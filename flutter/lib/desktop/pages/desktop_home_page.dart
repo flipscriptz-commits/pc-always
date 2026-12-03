@@ -16,6 +16,7 @@ import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_help_page.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_paired_devices.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_about.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart';
 import 'package:flutter_hbb/utils/pc_session_security.dart';
@@ -38,7 +39,7 @@ class DesktopHomePage extends StatefulWidget {
   State<DesktopHomePage> createState() => _DesktopHomePageState();
 }
 
-const borderColor = MyTheme.accent;
+Color get borderColor => MyTheme.accent;
 
 class _DesktopHomePageState extends State<DesktopHomePage>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
@@ -153,6 +154,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             onPaired: pcHasPairedDevices()
                 ? () => showPcPairedDevices(context)
                 : null,
+            // The PC PIN card lives in Security settings, behind their unlock.
+            onChangePin: pcIsPortable()
+                ? null
+                : () => DesktopTabPage.onAddSetting(
+                    initialPage: SettingsTabKey.safety),
+            onAbout: () => showPcAboutDialog(context),
             onHelp: () => _showHelp.value = true,
             onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
           )),
@@ -183,7 +190,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           Positioned.fill(
             child: Center(
               child: Transform.translate(
-                offset: const Offset(0, -86 - kPcWindowCentreOffset),
+                offset: const Offset(0, -70 - kPcWindowCentreOffset),
                 child: const PcAmbientGlow(),
               ),
             ),
@@ -458,7 +465,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         children: [
           Container(
             width: 2,
-            decoration: const BoxDecoration(color: MyTheme.accent),
+            decoration: BoxDecoration(color: MyTheme.accent),
           ).marginOnly(top: 5),
           Expanded(
             child: Padding(

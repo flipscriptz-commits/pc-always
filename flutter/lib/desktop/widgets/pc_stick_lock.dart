@@ -153,14 +153,14 @@ class _PcConfirmReset extends StatelessWidget {
     return AlertDialog(
       backgroundColor: PcColors.bg,
       shape: RoundedRectangleBorder(
-          side: const BorderSide(color: PcColors.edge),
+          side: BorderSide(color: PcColors.edge),
           borderRadius: BorderRadius.circular(16)),
-      title: const Text('Reset this stick?',
+      title: Text('Reset this stick?',
           style: TextStyle(
               fontFamily: kPcUiFont,
               fontWeight: FontWeight.w800,
-              color: Colors.white)),
-      content: const SizedBox(
+              color: PcColors.strong)),
+      content: SizedBox(
         width: 320,
         child: Text(
             'This deletes all saved PCs on this stick. You then choose a new '
@@ -170,13 +170,13 @@ class _PcConfirmReset extends StatelessWidget {
                 fontFamily: kPcUiFont,
                 fontSize: 13,
                 height: 1.45,
-                color: Color(0xFFC8C8C8))),
+                color: PcColors.soft)),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel',
-              style: TextStyle(fontFamily: kPcUiFont, color: Colors.white)),
+          child: Text('Cancel',
+              style: TextStyle(fontFamily: kPcUiFont, color: PcColors.strong)),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(true),
@@ -242,8 +242,8 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label,
-            style: const TextStyle(
-                fontFamily: kPcUiFont, fontSize: 13, color: Color(0xFFC8C8C8))),
+            style: TextStyle(
+                fontFamily: kPcUiFont, fontSize: 13, color: PcColors.soft)),
         const SizedBox(height: 6),
         TextField(
           controller: c,
@@ -253,16 +253,16 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           textAlign: TextAlign.center,
-          cursorColor: PcColors.yellow,
+          cursorColor: PcColors.accent,
           enableSuggestions: false,
           autocorrect: false,
           onSubmitted: (_) => last ? _save() : null,
-          style: const TextStyle(
+          style: TextStyle(
               fontFamily: kPcCodeFont,
               fontSize: 24,
               fontWeight: FontWeight.w600,
               letterSpacing: 24 * .3,
-              color: Colors.white),
+              color: PcColors.strong),
           decoration: InputDecoration(
             counterText: '',
             filled: true,
@@ -270,10 +270,10 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
             contentPadding: const EdgeInsets.symmetric(vertical: 12),
             enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: PcColors.edge)),
+                borderSide: BorderSide(color: PcColors.edge)),
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: PcColors.yellow)),
+                borderSide: BorderSide(color: PcColors.accent)),
           ),
         ),
       ],
@@ -290,17 +290,17 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.usb_rounded, size: 30, color: PcColors.yellow),
+            Icon(Icons.usb_rounded, size: 30, color: PcColors.accent),
             const SizedBox(height: 10),
-            const Text('Choose a Passcode for this stick',
+            Text('Choose a Passcode for this stick',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontFamily: kPcUiFont,
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
-                    color: Colors.white)),
+                    color: PcColors.strong)),
             const SizedBox(height: 6),
-            const Text(
+            Text(
                 "Use 6 digits or more. You'll type this Passcode each time you plug the "
                 'stick in. If the stick is lost, nobody can use your saved '
                 'PCs without it.',
@@ -309,7 +309,7 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
                     fontFamily: kPcUiFont,
                     fontSize: 13,
                     height: 1.45,
-                    color: Color(0xFFB4B4B4))),
+                    color: PcColors.soft)),
             const SizedBox(height: 20),
             _field(_a, 'Passcode'),
             const SizedBox(height: 12),
@@ -331,10 +331,10 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
               child: ElevatedButton(
                 onPressed: _saving ? null : _save,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: PcColors.yellow,
+                  backgroundColor: PcColors.accent,
                   foregroundColor: PcColors.ink,
-                  disabledBackgroundColor: const Color(0xFF2A2716),
-                  disabledForegroundColor: const Color(0xFF6B6440),
+                  disabledBackgroundColor: PcColors.accent.withOpacity(.18),
+                  disabledForegroundColor: PcColors.muted,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),

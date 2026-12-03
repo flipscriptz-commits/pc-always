@@ -6,6 +6,7 @@ import 'package:bot_toast/bot_toast.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide TabBarTheme;
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/remote_page.dart';
@@ -725,11 +726,11 @@ class _DesktopTabState extends State<DesktopTab>
               loadIcon(20),
               const SizedBox(width: 9),
               Text(getAppDisplayName(),
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 14.5,
                       fontWeight: FontWeight.w500,
-                      color: Colors.white)),
+                      color: PcColors.strong)),
             ]),
           ),
         ),
@@ -1494,7 +1495,7 @@ class TabbarTheme extends ThemeExtension<TabbarTheme> {
       required this.closeHoverColor,
       required this.selectedTabBackgroundColor});
 
-  static const light = TabbarTheme(
+  static TabbarTheme get light => TabbarTheme(
       selectedTabIconColor: MyTheme.accent,
       unSelectedTabIconColor: Color.fromARGB(255, 162, 203, 241),
       selectedTextColor: Colors.black,
@@ -1506,7 +1507,7 @@ class TabbarTheme extends ThemeExtension<TabbarTheme> {
       closeHoverColor: Colors.white,
       selectedTabBackgroundColor: Colors.white54);
 
-  static const dark = TabbarTheme(
+  static TabbarTheme get dark => TabbarTheme(
       selectedTabIconColor: MyTheme.accent,
       unSelectedTabIconColor: Color(0xFF8E8E8E),
       selectedTextColor: Colors.white,

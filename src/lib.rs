@@ -35,6 +35,10 @@ pub(crate) mod update_hash;
 mod manual_update;
 mod version;
 pub use version::*;
+/// Version told to peers and the relay server. PC Always has its own product
+/// version (VERSION, from Cargo.toml), but the protocol is RustDesk 1.5.3's,
+/// and peers switch features on or off by this number.
+pub const PROTOCOL_VERSION: &str = "1.5.3";
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
 mod bridge_generated;
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
