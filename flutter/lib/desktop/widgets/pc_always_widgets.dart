@@ -20,7 +20,9 @@ import 'package:flutter_hbb/utils/pc_session_security.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'pc_room.dart';
 import 'pc_skin.dart';
+export 'pc_room.dart';
 export 'pc_skin.dart';
 
 /// Colours of the current skin (see pc_skin.dart). Read them in build or
@@ -828,7 +830,7 @@ Future<void> showPcShareDialog(BuildContext context) {
   return showDialog(
     context: context,
     barrierColor: Colors.black.withOpacity(.85),
-    builder: (context) => const _PcShareDialog(),
+    builder: (context) => const PcRoomy(child: _PcShareDialog()),
   );
 }
 

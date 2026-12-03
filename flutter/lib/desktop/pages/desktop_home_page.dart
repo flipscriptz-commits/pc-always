@@ -89,52 +89,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// Gear menu panel (slides in from the right).
   final RxBool _showMenu = false.obs;
 
-  /// Bar window size before the gear menu made it taller (null otherwise).
-  Size? _barSizeBeforeMenu;
+  /// Screens drawn inside the home page that need more room than the bar
+  /// (gear menu, Recent & saved PCs, Help, PC PIN setup): the window grows
+  /// while one is shown and goes back to the bar after.
+  final List<Worker> _roomWorkers = [];
 
-  /// Window height that shows the whole gear menu without scrolling.
-  static const double _kMenuWindowHeight = 560;
-
-  /// Window height for the stacked compact layout, used when Recent or Help
-  /// is opened from the bar window's menu (the bar is too short for them).
-  static const double _kStackedWindowHeight = 320;
-
-  /// Set when the menu item just chosen needs more room than the bar.
-  bool _stackedAfterMenu = false;
-
-  /// Runs a menu action that needs more room than the bar window.
-  void _openRoomy(VoidCallback action) {
-    if (_barSizeBeforeMenu != null) _stackedAfterMenu = true;
-    action();
-  }
-
-  /// Opens or closes the gear menu. In the short bar window the menu has no
-  /// room, so the window grows to fit it and goes back when the menu closes.
-  Future<void> _setMenu(bool open, {bool bar = false}) async {
-    if (open && bar && _barSizeBeforeMenu == null) {
-      try {
-        if (!await windowManager.isMaximized()) {
-          final size = await windowManager.getSize();
-          _barSizeBeforeMenu = size;
-          await windowManager.setSize(Size(size.width, _kMenuWindowHeight));
-        }
-      } catch (_) {}
-    }
-    _showMenu.value = open;
-    if (!open && _barSizeBeforeMenu != null) {
-      // A menu item runs right after the menu closes; let it ask for the
-      // stacked size before the window is resized.
-      await Future<void>.delayed(Duration.zero);
-      final before = _barSizeBeforeMenu;
-      if (before == null) return;
-      _barSizeBeforeMenu = null;
-      final stacked = _stackedAfterMenu;
-      _stackedAfterMenu = false;
-      try {
-        await windowManager.setSize(
-            stacked ? Size(before.width, _kStackedWindowHeight) : before);
-      } catch (_) {}
-    }
+  void _watchRoom(RxBool shown) {
+    void apply(bool v) => v ? pcNeedRoom(shown) : pcReleaseRoom(shown);
+    apply(shown.value);
+    _roomWorkers.add(ever<bool>(shown, apply));
   }
 
   /// "Choose a PIN" screen: shown on the installed home PC until a PIN is set
@@ -194,11 +157,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return Positioned.fill(
       child: Obx(() => PcSideMenu(
             open: _showMenu.value,
-            onClose: () => _setMenu(false),
+            onClose: () => _showMenu.value = false,
             width: width,
             bottomInset: compact ? kPcCompactBottomBar : 0,
             onSettings: DesktopTabPage.onAddSetting,
-            onRecent: () => _openRoomy(() => _showPeers.value = true),
+            onRecent: () => _showPeers.value = true,
             onPaired: pcHasPairedDevices()
                 ? () => showPcPairedDevices(context)
                 : null,
@@ -208,7 +171,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 : () => DesktopTabPage.onAddSetting(
                     initialPage: SettingsTabKey.safety),
             onAbout: () => showPcAboutDialog(context),
-            onHelp: () => _openRoomy(() => _showHelp.value = true),
+            onHelp: () => _showHelp.value = true,
             onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
           )),
     );
@@ -320,8 +283,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                             onRecent: () => _showPeers.value = true,
                             onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
                             onHelp: () => _showHelp.value = true,
-                            onOpen: () => _setMenu(!_showMenu.value,
-                                bar: pcIsBar(constraints)),
+                            onOpen: () => _showMenu.value = !_showMenu.value,
                             open: _showMenu.value,
                           )),
                   ],
@@ -1073,6 +1035,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
+    for (final shown in [_showMenu, _showPeers, _showHelp, _needPin]) {
+      _watchRoom(shown);
+    }
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
       if (_pinCheckTick++ % 3 == 0) _checkPcPin();
       await gFFI.serverModel.fetchID();
@@ -1252,6 +1217,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     _uniLinksSubscription?.cancel();
     Get.delete<RxBool>(tag: 'stop-service');
     _updateTimer?.cancel();
+    for (final w in _roomWorkers) {
+      w.dispose();
+    }
+    for (final shown in [_showMenu, _showPeers, _showHelp, _needPin]) {
+      pcReleaseRoom(shown);
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
