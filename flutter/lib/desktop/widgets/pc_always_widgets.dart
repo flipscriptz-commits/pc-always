@@ -1199,6 +1199,101 @@ class PcNoticeCard extends StatelessWidget {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Smoky background: soft white/silver wavy light streaks sweeping in from the
+// top-left and bottom-right corners, over a faint glow in the skin's accent.
+// Drawn in code relative to the window size, so it scales from the compact
+// window to maximised. Kept to the corners and very faint, so the code field,
+// Connect and this PC's code stay easy to read.
+
+class PcSmokeBackground extends StatelessWidget {
+  const PcSmokeBackground({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _SmokePainter(PcColors.accent),
+          size: Size.infinite,
+        ),
+      ),
+    );
+  }
+}
+
+class _SmokePainter extends CustomPainter {
+  _SmokePainter(this.accent);
+  final Color accent;
+
+  // One corner's streaks, in fractions of the window (top-left corner).
+  // Each: start, control 1, control 2, end, width, opacity.
+  static const _streaks = <List<double>>[
+    [-.08, .02, .18, -.06, .30, .26, .58, .00, .060, .050],
+    [-.08, .14, .16, .04, .34, .40, .52, .10, .045, .045],
+    [-.08, .27, .12, .16, .30, .52, .44, .22, .040, .038],
+    [-.08, .40, .08, .30, .24, .62, .34, .38, .034, .030],
+    [-.06, -.04, .22, -.10, .36, .16, .66, -.04, .028, .040],
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    if (w <= 0 || h <= 0) return;
+    final d = math.sqrt(w * w + h * h);
+    final rect = Offset.zero & size;
+
+    // Faint accent glow in the two corners.
+    for (final corner in [Offset.zero, Offset(w, h)]) {
+      canvas.drawRect(
+          rect,
+          Paint()
+            ..shader = RadialGradient(
+              center: Alignment(corner.dx == 0 ? -1 : 1, corner.dy == 0 ? -1 : 1),
+              radius: .9,
+              colors: [
+                accent.withOpacity(.10),
+                accent.withOpacity(.035),
+                accent.withOpacity(0),
+              ],
+              stops: const [0, .45, 1],
+            ).createShader(rect));
+    }
+
+    // Wavy streaks: a wide blurred band of smoke and a thin silver core.
+    for (final mirror in [false, true]) {
+      Offset p(double x, double y) =>
+          mirror ? Offset(w - x * w, h - y * h) : Offset(x * w, y * h);
+      for (final s in _streaks) {
+        final path = Path()
+          ..moveTo(p(s[0], s[1]).dx, p(s[0], s[1]).dy)
+          ..cubicTo(p(s[2], s[3]).dx, p(s[2], s[3]).dy, p(s[4], s[5]).dx,
+              p(s[4], s[5]).dy, p(s[6], s[7]).dx, p(s[6], s[7]).dy);
+        final silver = Color.lerp(Colors.white, accent, .12)!;
+        canvas.drawPath(
+            path,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeCap = StrokeCap.round
+              ..strokeWidth = d * s[8]
+              ..color = silver.withOpacity(s[9])
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, d * .018));
+        canvas.drawPath(
+            path,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeCap = StrokeCap.round
+              ..strokeWidth = math.max(1.0, d * .0016)
+              ..color = Colors.white.withOpacity(s[9] * 1.3)
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, d * .002));
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SmokePainter old) => old.accent != accent;
+}
+
 class PcAmbientGlow extends StatelessWidget {
   const PcAmbientGlow({Key? key}) : super(key: key);
 
