@@ -82,8 +82,8 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label,
-            style: const TextStyle(
-                fontFamily: kPcUiFont, fontSize: 13, color: Color(0xFFC8C8C8))),
+            style: TextStyle(
+                fontFamily: kPcUiFont, fontSize: 13, color: PcColors.soft)),
         const SizedBox(height: 6),
         TextField(
           controller: c,
@@ -93,14 +93,14 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           textAlign: TextAlign.center,
-          cursorColor: PcColors.yellow,
+          cursorColor: PcColors.accent,
           onSubmitted: (_) => last ? _save() : null,
-          style: const TextStyle(
+          style: TextStyle(
               fontFamily: kPcCodeFont,
               fontSize: 24,
               fontWeight: FontWeight.w600,
               letterSpacing: 24 * .3,
-              color: Colors.white),
+              color: PcColors.strong),
           decoration: InputDecoration(
             counterText: '',
             filled: true,
@@ -108,10 +108,10 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
             contentPadding: const EdgeInsets.symmetric(vertical: 12),
             enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: PcColors.edge)),
+                borderSide: BorderSide(color: PcColors.edge)),
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: PcColors.yellow)),
+                borderSide: BorderSide(color: PcColors.accent)),
           ),
         ),
       ],
@@ -131,18 +131,18 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Icon(Icons.lock_outline_rounded,
-                    size: 30, color: PcColors.yellow),
+                Icon(Icons.lock_outline_rounded,
+                    size: 30, color: PcColors.accent),
                 const SizedBox(height: 10),
-                const Text('Choose a PC PIN',
+                Text('Choose a PC PIN',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontFamily: kPcUiFont,
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white)),
+                        color: PcColors.strong)),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                     'Anyone connecting to this PC will need this 6-digit PC PIN. '
                     'You type it once on each PC or USB stick you connect from.',
                     textAlign: TextAlign.center,
@@ -150,7 +150,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                         fontFamily: kPcUiFont,
                         fontSize: 13,
                         height: 1.45,
-                        color: Color(0xFFB4B4B4))),
+                        color: PcColors.soft)),
                 const SizedBox(height: 20),
                 _field(_pin, 'PC PIN'),
                 const SizedBox(height: 12),
@@ -171,9 +171,9 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                   child: ElevatedButton(
                     onPressed: _saving ? null : _save,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: PcColors.yellow,
+                      backgroundColor: PcColors.accent,
                       foregroundColor: PcColors.ink,
-                      disabledBackgroundColor: PcColors.yellow.withOpacity(.5),
+                      disabledBackgroundColor: PcColors.accent.withOpacity(.5),
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12)),

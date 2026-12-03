@@ -8,7 +8,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/desktop/widgets/pc_code_card.dart';
-import 'package:flutter_hbb/models/model.dart';
 
 /// What Rust sends with the PC PIN request (see pca_pin_prompt_text in client.rs).
 class PcPinRequest {

@@ -18,17 +18,44 @@ import 'package:flutter_hbb/utils/pc_session_security.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'pc_skin.dart';
+export 'pc_skin.dart';
+
+/// Colours of the current skin (see pc_skin.dart). Read them in build or
+/// paint, never in a const.
 class PcColors {
-  static const bg = Color(0xFF0A0A0A);
-  static const input = Color(0xFF111111);
-  static const edge = Color(0xFF262626);
-  static const border = Color(0xFF2A2A2A);
-  static const yellow = Color(0xFFFFD500);
-  static const text = Color(0xFFE0E0E0);
-  static const muted = Color(0xFF9A9A9A);
-  static const grey = Color(0xFF8E8E8E);
+  static bool get _light => PcSkin.current.light;
+  static Color get bg => _light ? const Color(0xFFF4F4F5) : const Color(0xFF0A0A0A);
+  static Color get input => _light ? Colors.white : const Color(0xFF111111);
+  static Color get edge => _light ? const Color(0xFFDCDCDF) : const Color(0xFF262626);
+  static Color get border => _light ? const Color(0xFFD2D2D6) : const Color(0xFF2A2A2A);
+  static Color get text => _light ? const Color(0xFF1F1F22) : const Color(0xFFE0E0E0);
+  static Color get muted => _light ? const Color(0xFF66666C) : const Color(0xFF9A9A9A);
+  static Color get grey => _light ? const Color(0xFF74747A) : const Color(0xFF8E8E8E);
+
+  /// Headings and the codes: white on dark skins, near-black on Light.
+  static Color get strong => _light ? const Color(0xFF0A0A0A) : Colors.white;
+
+  /// Body text in cards and dialogs.
+  static Color get soft => _light ? const Color(0xFF3F3F46) : const Color(0xFFC8C8C8);
+
+  /// Placeholder text.
+  static Color get hint => _light ? const Color(0xFFAEAEB4) : const Color(0xFF3A3A3A);
+
+  /// Row hover in menus.
+  static Color get hover => _light ? const Color(0xFFEBEBEE) : const Color(0xFF181818);
+
+  /// The skin's accent (was the brand yellow).
+  static Color get accent => PcSkin.current.accent;
+
+  /// Text and icons on the accent.
+  static Color get ink => PcSkin.current.onAccent;
+
+  /// Online status; the same on every skin.
   static const green = Color(0xFF22C55E);
-  static const ink = Color(0xFF0B0B0C);
+
+  /// Brand yellow: the logo only, on every skin.
+  static const brand = Color(0xFFFFD500);
 }
 
 const kPcUiFont = 'Inter';
@@ -44,8 +71,10 @@ double _easeInOut(double t) => Curves.easeInOut.transform(t.clamp(0.0, 1.0));
 // Tapered yellow line (thick middle, pointed ends), optional glow and shimmer.
 
 class _TaperPainter extends CustomPainter {
-  _TaperPainter({required this.opacity, required this.glow, this.shimmer});
+  _TaperPainter(
+      {required this.opacity, required this.glow, this.shimmer, required this.color});
 
+  final Color color;
   final double opacity;
   final double glow;
   final double? shimmer;
@@ -64,15 +93,15 @@ class _TaperPainter extends CustomPainter {
       canvas.drawPath(
           path,
           Paint()
-            ..color = PcColors.yellow.withOpacity(.75 * glow)
+            ..color = color.withOpacity(.75 * glow)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
       canvas.drawPath(
           path,
           Paint()
-            ..color = PcColors.yellow.withOpacity(.35 * glow)
+            ..color = color.withOpacity(.35 * glow)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
     }
-    canvas.drawPath(path, Paint()..color = PcColors.yellow.withOpacity(opacity));
+    canvas.drawPath(path, Paint()..color = color.withOpacity(opacity));
     final s = shimmer;
     if (s != null) {
       final bw = w * .35;
@@ -93,13 +122,23 @@ class _TaperPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TaperPainter old) =>
-      old.opacity != opacity || old.glow != glow || old.shimmer != shimmer;
+      old.opacity != opacity ||
+      old.glow != glow ||
+      old.shimmer != shimmer ||
+      old.color != color;
 }
 
 class PcTaperedLine extends StatefulWidget {
   const PcTaperedLine(
-      {Key? key, this.focused = true, this.shimmer = false, this.height = 3})
+      {Key? key,
+      this.focused = true,
+      this.shimmer = false,
+      this.height = 3,
+      this.brand = false})
       : super(key: key);
+
+  /// Logo line: always the brand yellow, whatever the skin.
+  final bool brand;
 
   /// Focused: full brightness with a soft glow. Otherwise dimmed.
   final bool focused;
@@ -144,7 +183,10 @@ class _PcTaperedLineState extends State<PcTaperedLine>
             width: double.infinity,
             child: CustomPaint(
               painter: _TaperPainter(
-                  opacity: .55 + .45 * f, glow: f, shimmer: shimmer),
+                  opacity: .55 + .45 * f,
+                  glow: f,
+                  shimmer: shimmer,
+                  color: widget.brand ? PcColors.brand : PcColors.accent),
             ),
           );
         },
@@ -217,10 +259,10 @@ class _WifiMarkPainter extends CustomPainter {
           center,
           3.9,
           Paint()
-            ..color = PcColors.yellow.withOpacity(.9 * d)
+            ..color = PcColors.brand.withOpacity(.9 * d)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5));
     }
-    canvas.drawCircle(center, 3.9, Paint()..color = PcColors.yellow);
+    canvas.drawCircle(center, 3.9, Paint()..color = PcColors.brand);
     canvas.restore();
   }
 
@@ -289,7 +331,7 @@ class _PcLettersPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    _layout(Paint()..color = PcColors.yellow).paint(canvas, Offset.zero);
+    _layout(Paint()..color = PcColors.brand).paint(canvas, Offset.zero);
     final f = style.fontSize ?? 70;
     canvas.saveLayer(
         Rect.fromLTWH(-f * .2, -f * .2, size.width + f * .6, size.height + f * .4),
@@ -382,7 +424,7 @@ class PcAlwaysLogo extends StatelessWidget {
                   SizedBox(height: 9 * k),
                   Padding(
                     padding: EdgeInsets.only(right: alwaysSize * _tracking),
-                    child: PcTaperedLine(focused: true, height: 3 * k),
+                    child: PcTaperedLine(focused: true, height: 3 * k, brand: true),
                   ),
                 ],
               ),
@@ -405,9 +447,9 @@ class PcSlogan extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Text.rich(
+    return Text.rich(
       TextSpan(children: [
-        TextSpan(text: 'One click.', style: TextStyle(color: PcColors.yellow)),
+        TextSpan(text: 'One click.', style: TextStyle(color: PcColors.accent)),
         TextSpan(text: ' '),
         TextSpan(
             text: 'You’re home.', style: TextStyle(color: Colors.white)),
@@ -426,7 +468,8 @@ class PcSlogan extends StatelessWidget {
 // Connect button with a Wi-Fi icon whose arcs ripple on hover.
 
 class _SignalIconPainter extends CustomPainter {
-  _SignalIconPainter(this.t);
+  _SignalIconPainter(this.t) : skin = PcSkin.generation;
+  final int skin;
 
   /// 0..1 through the 1.4 s hover ripple, or null when not hovered.
   final double? t;
@@ -472,7 +515,7 @@ class _SignalIconPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SignalIconPainter old) => old.t != t;
+  bool shouldRepaint(_SignalIconPainter old) => old.t != t || old.skin != skin;
 }
 
 class PcConnectButton extends StatefulWidget {
@@ -507,7 +550,6 @@ class _PcConnectButtonState extends State<PcConnectButton>
     }
   }
 
-  @override
   /// Fixed, compact width; the button sits centred under the code field.
   static const _width = 130.0;
 
@@ -522,10 +564,11 @@ class _PcConnectButtonState extends State<PcConnectButton>
         borderRadius: BorderRadius.circular(widget.compact ? 12 : 14),
         // Hover: a thin ring and a soft glow.
         boxShadow: _hover && !widget.compact
-            ? const [
-                BoxShadow(color: Color(0x33FFD500), spreadRadius: 1.5),
+            ? [
                 BoxShadow(
-                    color: Color(0x40FFD500),
+                    color: PcColors.accent.withOpacity(.2), spreadRadius: 1.5),
+                BoxShadow(
+                    color: PcColors.accent.withOpacity(.25),
                     blurRadius: 20,
                     offset: Offset(0, 6)),
               ]
@@ -535,7 +578,7 @@ class _PcConnectButtonState extends State<PcConnectButton>
         onPressed: widget.onPressed,
         onHover: _setHover,
         style: ElevatedButton.styleFrom(
-          backgroundColor: PcColors.yellow,
+          backgroundColor: PcColors.accent,
           foregroundColor: PcColors.ink,
           elevation: 0,
           minimumSize: Size(_width, widget.compact ? 44 : 50),
@@ -578,12 +621,12 @@ class PcHoverIcon extends StatefulWidget {
       {Key? key,
       required this.icon,
       this.size = 20,
-      this.color = PcColors.grey,
+      this.color,
       this.active = false})
       : super(key: key);
   final IconData icon;
   final double size;
-  final Color color;
+  final Color? color;
   final bool active;
 
   @override
@@ -601,7 +644,7 @@ class _PcHoverIconState extends State<PcHoverIcon> {
       onExit: (_) => setState(() => _hover = false),
       child: Icon(widget.icon,
           size: widget.size,
-          color: _hover || widget.active ? PcColors.yellow : widget.color),
+          color: _hover || widget.active ? PcColors.accent : widget.color ?? PcColors.grey),
     );
   }
 }
@@ -623,7 +666,7 @@ class _PcMenuRowState extends State<_PcMenuRow> {
 
   @override
   Widget build(BuildContext context) {
-    final color = _hover ? PcColors.yellow : PcColors.text;
+    final color = _hover ? PcColors.accent : PcColors.text;
     return MouseRegion(
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -693,7 +736,7 @@ class _PcGearButtonState extends State<PcGearButton> {
       elevation: 12,
       constraints: const BoxConstraints(minWidth: 290),
       shape: RoundedRectangleBorder(
-          side: const BorderSide(color: PcColors.edge),
+          side: BorderSide(color: PcColors.edge),
           borderRadius: BorderRadius.circular(12)),
       items: [
         PopupMenuItem(
@@ -712,7 +755,7 @@ class _PcGearButtonState extends State<PcGearButton> {
               child: _PcMenuRow(icon: Icons.help_outline_rounded, label: 'Help')),
         if (widget.onShare != null) ...[
           const PopupMenuDivider(height: 9),
-          const PopupMenuItem(
+          PopupMenuItem(
             enabled: false,
             height: 22,
             child: Text('Need help?',
@@ -760,7 +803,7 @@ class _PcGearButtonState extends State<PcGearButton> {
               child: PcHoverIcon(
                   icon: Icons.settings_outlined,
                   size: widget.small ? 17 : 24,
-                  color: widget.small ? const Color(0xFF6E6E6E) : PcColors.grey,
+                  color: widget.small ? PcColors.grey : PcColors.grey,
                   active: _open || widget.open),
             ),
           ),
@@ -794,7 +837,7 @@ class _PcShareDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label.toUpperCase(),
-              style: const TextStyle(
+              style: TextStyle(
                   fontFamily: kPcUiFont,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -804,12 +847,12 @@ class _PcShareDialog extends StatelessWidget {
           Row(children: [
             Expanded(
               child: SelectableText(value,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: 22,
                       fontWeight: FontWeight.w700,
                       letterSpacing: .9,
-                      color: Colors.white)),
+                      color: PcColors.strong)),
             ),
             ...actions,
           ]),
@@ -843,7 +886,7 @@ class _PcShareDialog extends StatelessWidget {
       backgroundColor: PcColors.bg,
       elevation: 0,
       shape: RoundedRectangleBorder(
-          side: const BorderSide(color: PcColors.edge),
+          side: BorderSide(color: PcColors.edge),
           borderRadius: BorderRadius.circular(16)),
       child: SizedBox(
         width: 380,
@@ -859,12 +902,12 @@ class _PcShareDialog extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('Share this PC',
+                  Text('Share this PC',
                       style: TextStyle(
                           fontFamily: kPcUiFont,
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
-                          color: Colors.white)),
+                          color: PcColors.strong)),
                   const SizedBox(height: 4),
                   Text(
                       showOneTime
@@ -899,8 +942,8 @@ class _PcShareDialog extends StatelessWidget {
                       onPressed: () => Navigator.of(context).pop(),
                       style: OutlinedButton.styleFrom(
                         backgroundColor: PcColors.bg,
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: PcColors.edge),
+                        foregroundColor: PcColors.strong,
+                        side: BorderSide(color: PcColors.edge),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12)),
                         textStyle: const TextStyle(
@@ -909,12 +952,12 @@ class _PcShareDialog extends StatelessWidget {
                       ).copyWith(
                         foregroundColor: WidgetStateProperty.resolveWith(
                             (s) => s.contains(WidgetState.hovered)
-                                ? PcColors.yellow
-                                : Colors.white),
+                                ? PcColors.accent
+                                : PcColors.strong),
                         side: WidgetStateProperty.resolveWith((s) =>
                             BorderSide(
                                 color: s.contains(WidgetState.hovered)
-                                    ? PcColors.yellow
+                                    ? PcColors.accent
                                     : PcColors.edge)),
                       ),
                       child: const Text('Done'),
@@ -940,8 +983,8 @@ class _PcPinNote extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
           color: PcColors.input, borderRadius: BorderRadius.circular(12)),
-      child: const Row(children: [
-        Icon(Icons.lock_outline_rounded, size: 18, color: PcColors.yellow),
+      child: Row(children: [
+        Icon(Icons.lock_outline_rounded, size: 18, color: PcColors.accent),
         SizedBox(width: 10),
         Expanded(
           child: Text(
@@ -993,7 +1036,7 @@ class _PcStatusCornerState extends State<PcStatusCorner>
 
   @override
   Widget build(BuildContext context) {
-    const textStyle =
+    final textStyle =
         TextStyle(fontFamily: kPcUiFont, fontSize: 14, color: PcColors.grey);
     return Obx(() {
       final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
@@ -1047,7 +1090,7 @@ class _PcStatusCornerState extends State<PcStatusCorner>
               onTap: () => start_service(true),
               child: Text(translate('Start service'),
                   style: textStyle.copyWith(
-                      color: PcColors.yellow,
+                      color: PcColors.accent,
                       decoration: TextDecoration.underline)),
             ),
           ],
@@ -1065,7 +1108,7 @@ class _PcStatusCornerState extends State<PcStatusCorner>
               tween: ColorTween(
                   end: unencrypted
                       ? kColorWarn
-                      : (active ? PcColors.yellow : PcColors.grey)),
+                      : (active ? PcColors.accent : PcColors.grey)),
               duration: const Duration(milliseconds: 300),
               builder: (context, color, _) => Icon(
                 unencrypted
@@ -1076,7 +1119,7 @@ class _PcStatusCornerState extends State<PcStatusCorner>
                 shadows: active
                     ? [
                         Shadow(
-                            color: PcColors.yellow.withOpacity(.65),
+                            color: PcColors.accent.withOpacity(.65),
                             blurRadius: 8)
                       ]
                     : null,
@@ -1131,8 +1174,8 @@ class PcNoticeCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const Icon(Icons.info_outline_rounded,
-                size: 18, color: PcColors.yellow),
+            Icon(Icons.info_outline_rounded,
+                size: 18, color: PcColors.accent),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -1141,16 +1184,16 @@ class PcNoticeCard extends StatelessWidget {
                 children: [
                   if (title.isNotEmpty)
                     Text(title,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontFamily: kPcUiFont,
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
-                            color: Colors.white)),
+                            color: PcColors.strong)),
                   if (text.isNotEmpty)
                     Text(text,
                         maxLines: 4,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontFamily: kPcUiFont,
                             fontSize: 12,
                             height: 1.4,
@@ -1165,7 +1208,7 @@ class PcNoticeCard extends StatelessWidget {
                 child: ElevatedButton(
                   onPressed: onPressed,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: PcColors.yellow,
+                    backgroundColor: PcColors.accent,
                     foregroundColor: PcColors.ink,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1200,6 +1243,8 @@ class PcAmbientGlow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The glow is for the dark skins; on Light its blurred edge shows as a ring.
+    if (PcSkin.current.light) return const SizedBox.shrink();
     return IgnorePointer(
       child: ImageFiltered(
         imageFilter: ui.ImageFilter.blur(sigmaX: 36, sigmaY: 36),
@@ -1209,14 +1254,16 @@ class PcAmbientGlow extends StatelessWidget {
           child: Container(
             width: 330,
             height: 330,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: RadialGradient(
                 colors: [
-                  Color.fromRGBO(255, 213, 0, .06),
-                  Color.fromRGBO(255, 232, 120, .045),
-                  Color.fromRGBO(255, 250, 225, .024),
-                  Color.fromRGBO(255, 255, 255, 0),
+                  PcColors.accent.withOpacity(.06),
+                  Color.lerp(PcColors.accent, Colors.white, .5)!
+                      .withOpacity(.045),
+                  Color.lerp(PcColors.accent, Colors.white, .85)!
+                      .withOpacity(.024),
+                  PcColors.accent.withOpacity(0),
                 ],
                 stops: [0, .30, .58, 1],
               ),
@@ -1263,7 +1310,7 @@ class PcOwnCode extends StatelessWidget {
                   style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: compact ? 16 : 16.5,
-                      color: const Color(0xFFD6D6D6))),
+                      color: PcColors.soft)),
               SizedBox(width: compact ? 8 : 10),
               SelectableText(code.isEmpty ? '…' : code,
                   style: TextStyle(
@@ -1271,7 +1318,7 @@ class PcOwnCode extends StatelessWidget {
                       fontSize: codeSize,
                       fontWeight: FontWeight.w600,
                       letterSpacing: codeSize * (compact ? .05 : .07),
-                      color: Colors.white)),
+                      color: PcColors.strong)),
               const SizedBox(width: 4),
               Tooltip(
                 message: translate('Copy'),
@@ -1290,7 +1337,7 @@ class PcOwnCode extends StatelessWidget {
                         child: PcHoverIcon(
                             icon: Icons.copy_rounded,
                             size: compact ? 17 : 18,
-                            color: const Color(0xFFD6D6D6))),
+                            color: PcColors.soft)),
                   ),
                 ),
               ),
@@ -1378,8 +1425,8 @@ class _PcStatusDotState extends State<PcStatusDot> {
       return Tooltip(
         message:
             '$label  \u00b7  ${unencrypted ? 'Not encrypted' : (active ? 'Encrypted connection' : 'Encrypted')}',
-        textStyle: const TextStyle(
-            fontFamily: kPcUiFont, fontSize: 12, color: Color(0xFFD4D4D8)),
+        textStyle: TextStyle(
+            fontFamily: kPcUiFont, fontSize: 12, color: PcColors.soft),
         decoration: BoxDecoration(
           color: PcColors.bg,
           border: Border.all(color: PcColors.edge),
@@ -1416,6 +1463,8 @@ class PcSideMenu extends StatefulWidget {
     required this.onHelp,
     this.onShare,
     this.onPaired,
+    this.onChangePin,
+    this.onAbout,
     this.width = 260,
     this.bottomInset = 0,
   }) : super(key: key);
@@ -1430,6 +1479,10 @@ class PcSideMenu extends StatefulWidget {
 
   /// Home PC only: "Paired devices".
   final VoidCallback? onPaired;
+
+  /// Home PC only: "Change PC PIN".
+  final VoidCallback? onChangePin;
+  final VoidCallback? onAbout;
   final double width;
 
   /// Space left free at the bottom (compact mode keeps its bottom bar visible).
@@ -1476,11 +1529,14 @@ class _PcSideMenuState extends State<PcSideMenu>
 
   Widget _panel() {
     return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF111111),
+      decoration: BoxDecoration(
+        color: PcColors.input,
         border: Border(left: BorderSide(color: PcColors.edge)),
         boxShadow: [
-          BoxShadow(color: Color(0x99000000), blurRadius: 30, offset: Offset(-6, 0))
+          BoxShadow(
+              color: Colors.black.withOpacity(PcSkin.current.light ? .12 : .6),
+              blurRadius: 30,
+              offset: const Offset(-6, 0))
         ],
       ),
       child: Column(
@@ -1489,18 +1545,18 @@ class _PcSideMenuState extends State<PcSideMenu>
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 12, 8, 8),
             child: Row(children: [
-              const Text('Menu',
+              Text('Menu',
                   style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
-                      color: Colors.white)),
+                      color: PcColors.strong)),
               const Spacer(),
               Tooltip(
                 message: translate('Close'),
                 child: GestureDetector(
                   onTap: widget.onClose,
-                  child: const SizedBox(
+                  child: SizedBox(
                     width: 32,
                     height: 32,
                     child: Center(
@@ -1521,13 +1577,33 @@ class _PcSideMenuState extends State<PcSideMenu>
                   _item(Icons.history, 'Recent & saved PCs', widget.onRecent),
                   if (widget.onPaired != null)
                     _item(Icons.usb_rounded, 'Paired devices', widget.onPaired!),
+                  if (widget.onChangePin != null)
+                    _item(Icons.pin_outlined, 'Change PC PIN', widget.onChangePin!),
                   _item(Icons.help_outline_rounded, 'Help', widget.onHelp),
+                  if (widget.onAbout != null)
+                    _item(Icons.info_outline_rounded, 'About', widget.onAbout!),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                    child: Divider(height: 1, color: PcColors.edge),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    child: Text('Appearance',
+                        style: TextStyle(
+                            fontFamily: kPcUiFont,
+                            fontSize: 12,
+                            color: PcColors.muted)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                    child: PcSkinPicker(onChanged: () => setState(() {})),
+                  ),
                   if (widget.onShare != null) ...[
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.symmetric(vertical: 6, horizontal: 6),
                       child: Divider(height: 1, color: PcColors.edge),
                     ),
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.fromLTRB(12, 4, 12, 2),
                       child: Text('Need help?',
                           style: TextStyle(
@@ -1586,6 +1662,74 @@ class _PcSideMenuState extends State<PcSideMenu>
   }
 }
 
+/// One round swatch per colour skin: the skin's background with its accent
+/// in the middle. Applies at once and is remembered.
+class PcSkinPicker extends StatelessWidget {
+  const PcSkinPicker({Key? key, this.onChanged}) : super(key: key);
+  final VoidCallback? onChanged;
+
+  static const _bgDark = Color(0xFF0A0A0A);
+  static const _bgLight = Color(0xFFF4F4F5);
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final s in PcSkin.all)
+          Tooltip(
+            message: s.name,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () async {
+                  await PcSkin.set(s);
+                  onChanged?.call();
+                },
+                child: Semantics(
+                  button: true,
+                  selected: s.id == PcSkin.current.id,
+                  label: s.name,
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: s.id == PcSkin.current.id
+                              ? PcColors.accent
+                              : PcColors.edge,
+                          width: 2),
+                    ),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: s.light ? _bgLight : _bgDark,
+                        border: Border.all(
+                            color: s.light
+                                ? const Color(0xFFD2D2D6)
+                                : const Color(0xFF2A2A2A)),
+                      ),
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                            shape: BoxShape.circle, color: s.accent),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _PcPanelItem extends StatefulWidget {
   const _PcPanelItem(
       {required this.icon, required this.label, required this.onTap});
@@ -1602,7 +1746,7 @@ class _PcPanelItemState extends State<_PcPanelItem> {
 
   @override
   Widget build(BuildContext context) {
-    final color = _hover ? PcColors.yellow : PcColors.text;
+    final color = _hover ? PcColors.accent : PcColors.text;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -1613,7 +1757,7 @@ class _PcPanelItemState extends State<_PcPanelItem> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           decoration: BoxDecoration(
-            color: _hover ? const Color(0xFF181818) : null,
+            color: _hover ? PcColors.hover : null,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Row(children: [

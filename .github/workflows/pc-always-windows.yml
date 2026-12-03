@@ -30,7 +30,7 @@ env:
   # version this vcpkg commit asks for. Both come from PyPI, not github.com.
   VCPKG_CMAKE_VERSION: "4.3.0"
   NINJA_VERSION: "1.13.2"
-  VERSION: "1.5.3"
+  VERSION: "0.4.0"
 
 jobs:
   generate-bridge:
@@ -56,14 +56,14 @@ jobs:
       VCPKG_FORCE_SYSTEM_BINARIES: "1"
     steps:
       - name: Export GitHub Actions cache environment variables
-        uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
       - name: Checkout source code
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -71,10 +71,20 @@ jobs:
           name: bridge-artifact
           path: ./
 
+      # Official LLVM release installer (install-llvm-action has no Node 24 release yet).
       - name: Install LLVM and Clang
-        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
-        with:
-          version: ${{ env.LLVM_VERSION }}
+        shell: pwsh
+        run: |
+          $v = "${{ env.LLVM_VERSION }}"
+          $dir = "$env:RUNNER_TEMP\llvm"
+          $exe = "$env:RUNNER_TEMP\LLVM-$v-win64.exe"
+          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$v/LLVM-$v-win64.exe" -OutFile $exe
+          Start-Process -FilePath $exe -ArgumentList "/S", "/D=$dir" -Wait
+          if (-not (Test-Path "$dir\bin\libclang.dll")) { throw "LLVM install failed" }
+          "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "LLVM_PATH=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBCLANG_PATH=$dir\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & "$dir\bin\clang.exe" --version
 
       - name: Install flutter
         uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
@@ -222,6 +232,19 @@ jobs:
         uses: ./.github/actions/vcpkg-cache-save
         with:
           name: x86_64-pc-windows-msvc
+
+      # Product version (VERSION) plus this run's number as the build number: it goes
+      # into the exe file properties, the installer and Help > About, with the commit.
+      - name: Stamp version, build number and commit
+        shell: pwsh
+        run: |
+          $n = "${{ github.run_number }}"
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          (Get-Content flutter/pubspec.yaml) -replace '^version: .*$', "version: ${{ env.VERSION }}+$n" | Set-Content flutter/pubspec.yaml -Encoding utf8
+          Select-String -Path flutter/pubspec.yaml -Pattern '^version:'
+          $info = "// Written by CI.`nconst kPcBuildNumber = '$n';`nconst kPcCommit = '$sha';`n"
+          Set-Content -Path flutter/lib/pc_build_info.dart -Value $info -Encoding utf8 -NoNewline
+          Get-Content flutter/lib/pc_build_info.dart
 
       - name: Build PC Always
         run: |
@@ -378,12 +401,12 @@ jobs:
           if-no-files-found: error
 
       - name: Add MSBuild to PATH
-        uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
 
       - name: Build msi
         run: |
           pushd ./res/msi
-          python preprocess.py --arp -d ../../rustdesk --app-name "${{ env.APP_NAME }}" --display-name "${{ env.DISPLAY_NAME }}" --manufacturer "${{ env.DISPLAY_NAME }}"
+          python preprocess.py --arp -d ../../rustdesk --version "${{ env.VERSION }}" --revision-version ${{ github.run_number }} --app-name "${{ env.APP_NAME }}" --display-name "${{ env.DISPLAY_NAME }}" --manufacturer "${{ env.DISPLAY_NAME }}"
           nuget restore msi.sln
           msbuild msi.sln -p:Configuration=Release -p:Platform=x64 /p:TargetVersion=Windows10
           $msi = Get-ChildItem ./Package/bin/*/Release/en-us/Package.msi | Select-Object -First 1

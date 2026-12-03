@@ -81,14 +81,14 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
       builder: (ctx) => AlertDialog(
         backgroundColor: PcColors.bg,
         shape: RoundedRectangleBorder(
-            side: const BorderSide(color: PcColors.edge),
+            side: BorderSide(color: PcColors.edge),
             borderRadius: BorderRadius.circular(16)),
         title: Text('Forget $what?',
-            style: const TextStyle(
+            style: TextStyle(
                 fontFamily: kPcUiFont,
                 fontWeight: FontWeight.w800,
-                color: Colors.white)),
-        content: const SizedBox(
+                color: PcColors.strong)),
+        content: SizedBox(
           width: 320,
           child: Text(
               'It stops working right away, and any session it has open ends. '
@@ -97,13 +97,13 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
                   fontFamily: kPcUiFont,
                   fontSize: 13,
                   height: 1.45,
-                  color: Color(0xFFC8C8C8))),
+                  color: PcColors.soft)),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel',
-                style: TextStyle(fontFamily: kPcUiFont, color: Colors.white)),
+            child: Text('Cancel',
+                style: TextStyle(fontFamily: kPcUiFont, color: PcColors.strong)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -132,7 +132,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
       decoration: BoxDecoration(
           color: PcColors.input, borderRadius: BorderRadius.circular(12)),
       child: Row(children: [
-        const Icon(Icons.usb_rounded, size: 20, color: PcColors.yellow),
+        Icon(Icons.usb_rounded, size: 20, color: PcColors.accent),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -140,15 +140,15 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
             children: [
               Text(d.name,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: Colors.white)),
+                      color: PcColors.strong)),
               const SizedBox(height: 2),
               Text(
                   'Paired ${_date(d.pairedAt)} · Last used ${_date(d.lastUsed)}',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: 12,
                       color: PcColors.muted)),
@@ -173,7 +173,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
       backgroundColor: PcColors.bg,
       elevation: 0,
       shape: RoundedRectangleBorder(
-          side: const BorderSide(color: PcColors.edge),
+          side: BorderSide(color: PcColors.edge),
           borderRadius: BorderRadius.circular(16)),
       child: SizedBox(
         width: 420,
@@ -183,14 +183,14 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Paired devices',
+              Text('Paired devices',
                   style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
-                      color: Colors.white)),
+                      color: PcColors.strong)),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                   'These connect to this PC without the PC PIN. '
                   'Forget one if it is lost or you no longer use it.',
                   style: TextStyle(
@@ -200,14 +200,14 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
                       color: PcColors.muted)),
               const SizedBox(height: 16),
               if (list == null)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(20),
                   child: Center(
                       child: SizedBox(
                           width: 22,
                           height: 22,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: PcColors.yellow))),
+                              strokeWidth: 2, color: PcColors.accent))),
                 )
               else if (list.isEmpty)
                 Container(
@@ -215,7 +215,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
                   decoration: BoxDecoration(
                       color: PcColors.input,
                       borderRadius: BorderRadius.circular(12)),
-                  child: const Text(
+                  child: Text(
                       'No paired devices yet. A USB stick is paired the first '
                       "time it connects with this PC's PC PIN.",
                       style: TextStyle(
@@ -255,8 +255,8 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
                   child: OutlinedButton(
                     onPressed: () => Navigator.of(context).pop(),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: PcColors.edge),
+                      foregroundColor: PcColors.strong,
+                      side: BorderSide(color: PcColors.edge),
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12)),
                     ),

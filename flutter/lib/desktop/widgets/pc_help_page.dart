@@ -1,18 +1,17 @@
 // PC Always help page, opened from the gear menu. Plain-language instructions
-// in the home screen's dark style, with a Back button (Escape also goes back).
+// in the home screen's style, with a Back button (Escape also goes back).
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 
 class PcHelpPage extends StatelessWidget {
   const PcHelpPage({Key? key, required this.onBack}) : super(key: key);
   final VoidCallback onBack;
 
-  static const _body = TextStyle(
-      fontFamily: kPcUiFont, fontSize: 13.5, height: 1.55, color: Color(0xFFC8C8C8));
-  static const _bold = TextStyle(fontWeight: FontWeight.w600, color: Colors.white);
+  static TextStyle get _body => TextStyle(
+      fontFamily: kPcUiFont, fontSize: 13.5, height: 1.55, color: PcColors.soft);
+  static TextStyle get _bold => TextStyle(fontWeight: FontWeight.w600, color: PcColors.strong);
 
   /// Paragraph where *words between asterisks* are shown in bold white.
   static Widget _p(String text, {double indent = 32}) {
@@ -29,28 +28,13 @@ class PcHelpPage extends StatelessWidget {
     );
   }
 
-  static Widget _bullet(Widget marker, String text, double indent) {
-    return Padding(
-      padding: EdgeInsets.only(left: indent, bottom: 3),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.only(top: 7, right: 9), child: marker),
-        Expanded(child: _p(text, indent: 0)),
-      ]),
-    );
-  }
-
-  static Widget _dot(Color c, double size) => Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(color: c, shape: BoxShape.circle));
-
   Widget _section(int n, String title, List<Widget> children, bool last) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
           border: last
               ? null
-              : const Border(bottom: BorderSide(color: Color(0xFF1A1A1A)))),
+              : Border(bottom: BorderSide(color: PcColors.edge))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -59,10 +43,10 @@ class PcHelpPage extends StatelessWidget {
               width: 22,
               height: 22,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                  color: PcColors.yellow, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                  color: PcColors.accent, shape: BoxShape.circle),
               child: Text('$n',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -70,11 +54,11 @@ class PcHelpPage extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Text(title,
-                style: const TextStyle(
+                style: TextStyle(
                     fontFamily: kPcUiFont,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white)),
+                    color: PcColors.strong)),
           ]),
           const SizedBox(height: 6),
           ...children,
@@ -87,51 +71,36 @@ class PcHelpPage extends StatelessWidget {
     Widget p(String t) => _p(t, indent: indent);
     final sections = <List<Object>>[
       [
-        'Getting started',
+        'Setup',
+        [p('Install PC Always on your home PC, choose a PC PIN, and leave the PC on.')]
+      ],
+      [
+        'Connect',
         [
-          p('Install PC Always on the PC you want to reach. It starts by itself with Windows, so just leave that PC switched on and connected to the internet.'),
+          p("Open *Start PC Always* on your stick, enter your Passcode, type your home PC's code and click *Connect*. The first time, enter your PC PIN."),
         ]
       ],
       [
-        'Connecting',
+        'Windows warning',
+        [p('Click *More info*, then *Run anyway*.')]
+      ],
+      [
+        'Lost stick',
+        [p('On your home PC: gear menu, then *Paired devices*, then *Forget*.')]
+      ],
+      [
+        'Forgot Passcode',
         [
-          p("Type the other PC's code into *Enter code* and click *Connect*. If that PC asks for a password, type the one its owner gives you."),
+          p("Click *Forgot Passcode*. The stick resets, and you'll enter your PC PIN to pair again."),
         ]
       ],
       [
-        'Your code',
-        [
-          p("Your own code is shown as *This PC's code*, under the Connect button (or along the bottom in a small window). Click the copy icon next to it, then send it to the person who will connect, for example by text message."),
-          p('To share a one-time password as well, open the gear menu and choose *Share this PC with someone you trust*.'),
-        ]
+        'Forgot PC PIN',
+        [p('On your home PC: gear menu, then *Change PC PIN*.')]
       ],
       [
-        'Using the USB stick',
-        [
-          p('Unzip the portable version onto a USB stick, open the *PC-Always* folder and run *PC Always*. Nothing is installed: you can use it on any Windows computer, and your saved PCs stay on the stick.'),
-          p('Others can only connect to a computer while PC Always is open on it from the stick.'),
-        ]
-      ],
-      [
-        'Saved PCs',
-        [
-          p("Open the gear menu and choose *Recent & saved PCs*. Every PC you've connected to is listed there; click one to connect again. To keep a PC at hand, open its menu (⋮) and choose *Add to Favorites*."),
-        ]
-      ],
-      [
-        'Troubleshooting',
-        [
-          _bullet(_dot(PcColors.green, 9), '*Green*: ready. Others can reach this PC.', indent),
-          _bullet(_dot(kColorWarn, 9), "*Orange*: connecting, or the PC Always service isn't running.", indent),
-          _bullet(_dot(const Color(0xFFE04F5F), 9), "*Red*: can't reach the PC Always server. Check the internet connection.", indent),
-          const SizedBox(height: 4),
-          p("*Service isn't running?* Click *Start service* next to the status (bottom-left of the big window), or open *Settings* from the gear menu and start it there. Restarting the PC also starts it."),
-          p('*Connection fails?* Check that:'),
-          _bullet(_dot(PcColors.yellow, 5), 'the code is typed correctly (ask them to read it out again);', indent),
-          _bullet(_dot(PcColors.yellow, 5), 'the other PC is switched on, online, and PC Always shows a green dot there;', indent),
-          _bullet(_dot(PcColors.yellow, 5), 'you used the right password, if one was asked for;', indent),
-          _bullet(_dot(PcColors.yellow, 5), "a firewall or work network isn't blocking PC Always.", indent),
-        ]
+        "Can't connect?",
+        [p('Check the home PC is on and online, and the code is right.')]
       ],
     ];
     return [
@@ -173,12 +142,12 @@ class PcHelpPage extends StatelessWidget {
                         foregroundColor: WidgetStateProperty.resolveWith((s) =>
                             s.contains(WidgetState.hovered) ||
                                     s.contains(WidgetState.focused)
-                                ? PcColors.yellow
+                                ? PcColors.accent
                                 : PcColors.text),
                         side: WidgetStateProperty.resolveWith((s) => BorderSide(
                             color: s.contains(WidgetState.hovered) ||
                                     s.contains(WidgetState.focused)
-                                ? PcColors.yellow
+                                ? PcColors.accent
                                 : PcColors.edge)),
                       ),
                     ),
@@ -188,7 +157,7 @@ class PcHelpPage extends StatelessWidget {
                             fontFamily: kPcUiFont,
                             fontSize: small ? 16 : 18,
                             fontWeight: FontWeight.w800,
-                            color: Colors.white)),
+                            color: PcColors.strong)),
                   ]),
                 ),
                 Expanded(

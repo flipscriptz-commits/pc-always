@@ -530,7 +530,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                                   fontWeight: FontWeight.w600,
                                   letterSpacing:
                                       (widget.compact ? 24 : 30) * .14,
-                                  color: Colors.white,
+                                  color: PcColors.strong,
                                 )
                               : const TextStyle(
                                   fontFamily: 'WorkSans',
@@ -539,7 +539,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                                 ),
                           maxLines: 1,
                           cursorColor: pc
-                              ? (hideCaret ? Colors.transparent : PcColors.yellow)
+                              ? (hideCaret ? Colors.transparent : PcColors.accent)
                               : Theme.of(context).textTheme.titleLarge?.color,
                           decoration: pc
                               ? InputDecoration(
@@ -718,7 +718,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                                       ])
                                       .map((e) => e.build(
                                           context,
-                                          const MenuConfig(
+                                          MenuConfig(
                                               commonColor: CustomPopupMenuTheme
                                                   .commonColor,
                                               height:
@@ -751,8 +751,8 @@ class _ConnectionPageState extends State<ConnectionPage>
       children: [
         Center(
           child: Transform.translate(
-            // A little above centre, balancing the two bottom corners.
-            offset: const Offset(0, -kPcWindowCentreOffset - 16),
+            // Field and Connect centred in the whole window (title bar included).
+            offset: const Offset(0, -kPcWindowCentreOffset),
             child: SizedBox(
               width: 360,
               child: Column(
@@ -797,12 +797,12 @@ class _ConnectionPageState extends State<ConnectionPage>
               style: TextButton.styleFrom(foregroundColor: PcColors.text),
             ),
             const SizedBox(width: 8),
-            const Text('Recent & saved PCs',
+            Text('Recent & saved PCs',
                 style: TextStyle(
                     fontFamily: kPcUiFont,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white)),
+                    color: PcColors.strong)),
           ]),
           const SizedBox(height: 6),
           Expanded(child: PeerTabPage()),
@@ -879,7 +879,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(Icons.link_rounded,
                         size: compact ? 17 : 20,
-                        color: PcColors.yellow.withOpacity(focused ? .45 : .7)),
+                        color: PcColors.accent.withOpacity(focused ? .45 : .7)),
                     SizedBox(width: compact ? 8 : 10),
                     Text('Enter code',
                         style: TextStyle(
@@ -889,7 +889,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                           letterSpacing: (compact ? 16 : 20) * .02,
                           color: focused
                               ? PcColors.grey
-                              : const Color(0xFFC8C8C8),
+                              : PcColors.soft,
                         )),
                   ]),
                 ),
@@ -925,17 +925,17 @@ class _ConnectionPageState extends State<ConnectionPage>
   Widget _buildPcHelpIcon() {
     // The text style lives on the span: Tooltip does not allow both a
     // richMessage and a textStyle.
-    const help = TextSpan(
+    final help = TextSpan(
         style: TextStyle(
             fontFamily: kPcUiFont,
             fontSize: 12.5,
             height: 1.5,
-            color: Color(0xFFD4D4D8)),
+            color: PcColors.soft),
         children: [
       TextSpan(text: 'Open PC Always on the PC you want to reach.\nIts code is shown under the '),
       TextSpan(
           text: 'Connect',
-          style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white)),
+          style: TextStyle(fontWeight: FontWeight.w600, color: PcColors.strong)),
       TextSpan(text: ' button,\nnext to "This PC\'s code".'),
     ]);
     return Tooltip(
@@ -950,14 +950,14 @@ class _ConnectionPageState extends State<ConnectionPage>
                   border: Border.all(color: PcColors.edge),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const SizedBox(
+                child: SizedBox(
                   width: 34,
                   height: 34,
                   child: Center(
                     child: PcHoverIcon(
                         icon: Icons.help_outline_rounded,
                         size: 20,
-                        color: Color(0xFFCFCFCF)),
+                        color: PcColors.soft),
                   ),
                 ),
     );

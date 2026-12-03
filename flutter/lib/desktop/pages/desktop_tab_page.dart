@@ -4,6 +4,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
@@ -94,10 +95,10 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
     // PC Always: near-black window with a subtle border.
     final tabWidget = Container(
         decoration: BoxDecoration(
-          border: Border.all(color: const Color(0xFF2A2A2A)),
+          border: Border.all(color: PcColors.border),
         ),
         child: Scaffold(
-            backgroundColor: const Color(0xFF0A0A0A),
+            backgroundColor: PcColors.bg,
             body: DesktopTab(
               controller: tabController,
               showTitle: true,
