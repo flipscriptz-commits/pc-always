@@ -199,8 +199,12 @@ class ConnectionPage extends StatefulWidget {
       this.belowConnect,
       this.showPeers,
       this.peersTopInset = 0,
-      this.compact = false})
+      this.compact = false,
+      this.bar = false})
       : super(key: key);
+
+  /// Compact and short: code field and Connect side by side in one row.
+  final bool bar;
 
   /// PC Always layout in a small window: only the code field and Connect.
   final bool compact;
@@ -817,6 +821,29 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   /// Small window: code field and Connect centred above the bottom bar.
   Widget _buildPcCompactHome(BuildContext context, bool isOutgoingOnly) {
+    if (widget.bar) {
+      return Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, kPcCompactBottomBar),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: _buildPcCodeField(context)),
+                    const SizedBox(width: 16),
+                    PcConnectButton(onPressed: () => onConnect(), compact: true),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (!isOutgoingOnly) Offstage(child: OnlineStatusWidget()),
+        ],
+      );
+    }
     return Stack(
       children: [
         Padding(
