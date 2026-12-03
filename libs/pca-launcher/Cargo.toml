@@ -17,6 +17,8 @@ path = "src/main.rs"
 
 [package.metadata.winres]
 ProductName = "PC Always"
+CompanyName = "Pro Netwerx LLC"
+LegalCopyright = "Copyright © 2026 Pro Netwerx LLC"
 FileDescription = "Start PC Always"
 OriginalFilename = "Start PC Always.exe"
 

@@ -95,6 +95,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// Window height that shows the whole gear menu without scrolling.
   static const double _kMenuWindowHeight = 560;
 
+  /// Window height for the stacked compact layout, used when Recent or Help
+  /// is opened from the bar window's menu (the bar is too short for them).
+  static const double _kStackedWindowHeight = 320;
+
+  /// Set when the menu item just chosen needs more room than the bar.
+  bool _stackedAfterMenu = false;
+
+  /// Runs a menu action that needs more room than the bar window.
+  void _openRoomy(VoidCallback action) {
+    if (_barSizeBeforeMenu != null) _stackedAfterMenu = true;
+    action();
+  }
+
   /// Opens or closes the gear menu. In the short bar window the menu has no
   /// room, so the window grows to fit it and goes back when the menu closes.
   Future<void> _setMenu(bool open, {bool bar = false}) async {
@@ -108,11 +121,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       } catch (_) {}
     }
     _showMenu.value = open;
-    final before = _barSizeBeforeMenu;
-    if (!open && before != null) {
+    if (!open && _barSizeBeforeMenu != null) {
+      // A menu item runs right after the menu closes; let it ask for the
+      // stacked size before the window is resized.
+      await Future<void>.delayed(Duration.zero);
+      final before = _barSizeBeforeMenu;
+      if (before == null) return;
       _barSizeBeforeMenu = null;
+      final stacked = _stackedAfterMenu;
+      _stackedAfterMenu = false;
       try {
-        await windowManager.setSize(before);
+        await windowManager.setSize(
+            stacked ? Size(before.width, _kStackedWindowHeight) : before);
       } catch (_) {}
     }
   }
@@ -178,7 +198,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             width: width,
             bottomInset: compact ? kPcCompactBottomBar : 0,
             onSettings: DesktopTabPage.onAddSetting,
-            onRecent: () => _showPeers.value = true,
+            onRecent: () => _openRoomy(() => _showPeers.value = true),
             onPaired: pcHasPairedDevices()
                 ? () => showPcPairedDevices(context)
                 : null,
@@ -188,7 +208,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 : () => DesktopTabPage.onAddSetting(
                     initialPage: SettingsTabKey.safety),
             onAbout: () => showPcAboutDialog(context),
-            onHelp: () => _showHelp.value = true,
+            onHelp: () => _openRoomy(() => _showHelp.value = true),
             onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
           )),
     );
