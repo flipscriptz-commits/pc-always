@@ -1475,6 +1475,74 @@ Widget pcScrollNoBar(BuildContext context, Widget child) => ScrollConfiguration(
 const double kPcWindowCentreOffset = (kDesktopRemoteTabBarHeight + 1) / 2;
 
 /// This PC's own code with a copy button, so someone else can enter it to connect.
+/// True when [code] is this PC's own code (spaces ignored).
+bool pcIsOwnCode(String code) {
+  String digits(String s) => s.replaceAll(RegExp(r'\s'), '');
+  final mine = digits(gFFI.serverModel.serverId.text);
+  return mine.isNotEmpty && digits(code) == mine;
+}
+
+const kPcOwnCodeMessage =
+    "That's this PC's code. Enter the code of the PC you want to reach.";
+
+OverlayEntry? _pcNotice;
+Timer? _pcNoticeTimer;
+
+/// A short one-line notice along the bottom of the window, in the app's
+/// style; it shrinks to fit the bar window and goes after a few seconds.
+void pcShowNotice(String text,
+    {Duration timeout = const Duration(seconds: 5)}) {
+  final overlay = globalKey.currentState?.overlay;
+  if (overlay == null) return;
+  _pcNoticeTimer?.cancel();
+  _pcNotice?.remove();
+  final entry = OverlayEntry(
+    builder: (context) => Positioned(
+      left: 12,
+      right: 12,
+      bottom: 8,
+      child: IgnorePointer(
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: PcColors.input,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: PcColors.accent.withOpacity(.6)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.info_outline_rounded,
+                      size: 15, color: PcColors.accent),
+                  const SizedBox(width: 8),
+                  Text(text,
+                      style: TextStyle(
+                          fontFamily: kPcUiFont,
+                          fontSize: 12.5,
+                          decoration: TextDecoration.none,
+                          fontWeight: FontWeight.w500,
+                          color: PcColors.text)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  _pcNotice = entry;
+  overlay.insert(entry);
+  _pcNoticeTimer = Timer(timeout, () {
+    if (_pcNotice == entry) {
+      entry.remove();
+      _pcNotice = null;
+    }
+  });
+}
+
 class PcOwnCode extends StatelessWidget {
   const PcOwnCode({Key? key}) : super(key: key);
 
@@ -1499,7 +1567,7 @@ class PcOwnCode extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text("This PC's code",
+                Text('Your code:',
                     style: TextStyle(
                         fontFamily: kPcUiFont,
                         fontSize: 13,
@@ -1534,6 +1602,12 @@ class PcOwnCode extends StatelessWidget {
                     ),
                   ),
                 ),
+                const SizedBox(width: 4),
+                Text('share this',
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: 11,
+                        color: PcColors.muted)),
               ],
             ),
           );

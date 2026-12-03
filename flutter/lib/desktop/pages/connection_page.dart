@@ -370,6 +370,11 @@ class _ConnectionPageState extends State<ConnectionPage>
       bool isTerminal = false,
       bool isTcpTunneling = false}) {
     var id = _idController.id;
+    // Connecting to itself never works: say so instead.
+    if (pcIsOwnCode(id)) {
+      pcShowNotice(kPcOwnCodeMessage);
+      return;
+    }
     connect(context, id,
         isFileTransfer: isFileTransfer,
         isViewCamera: isViewCamera,
@@ -385,7 +390,9 @@ class _ConnectionPageState extends State<ConnectionPage>
             bool isTcpTunneling = false}) =>
         MenuEntryButton<String>(
           childBuilder: (style) => Text(translate(title), style: style),
-          proc: () => connect(context, _idController.id,
+          proc: () => pcIsOwnCode(_idController.id)
+              ? pcShowNotice(kPcOwnCodeMessage)
+              : connect(context, _idController.id,
               loginMethod: 'request-approval',
               isFileTransfer: isFileTransfer,
               isViewCamera: isViewCamera,
