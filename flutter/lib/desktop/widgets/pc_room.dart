@@ -31,18 +31,44 @@ Timer? _timer;
 bool get pcRoomGrown => _before != null;
 
 /// [holder] (a screen or dialog) needs at least [size] while it is open.
-void pcNeedRoom(Object holder, {Size size = kPcRoomySize}) {
+/// The window grows at once (never a clipped first look); the returned
+/// future completes when it has.
+Future<void> pcNeedRoom(Object holder, {Size size = kPcRoomySize}) {
   _holders[holder] = size;
-  _schedule();
+  _timer?.cancel();
+  return _apply();
 }
+
+/// Called before the window is first shown, when it opens on a Passcode or
+/// PIN screen: it opens at [size] straight away, and goes back to the saved
+/// size once that screen has closed.
+/// With [centre], it opens centred, and so does the bar after.
+Future<void> pcOpenRoomy({Size size = kPcRoomySize, bool centre = false}) async {
+  _holders[_kStartup] = size;
+  await _apply();
+  final before = _before;
+  if (centre && before != null) {
+    try {
+      await windowManager.center();
+      final grown = await windowManager.getBounds();
+      _grown = grown;
+      _before = Rect.fromCenter(
+          center: grown.center, width: before.width, height: before.height);
+    } catch (_) {}
+  }
+  // The screen takes over as holder once it is built.
+  Timer(const Duration(seconds: 3), () => pcReleaseRoom(_kStartup));
+}
+
+const _kStartup = 'pc-startup';
 
 /// [holder] is closed.
 void pcReleaseRoom(Object holder) {
   if (_holders.remove(holder) != null) _schedule();
 }
 
-// Short delay, so going from one screen straight to another (menu to Help,
-// one dialog to the next) does not shrink and grow the window in between.
+// Shrinking waits a moment, so going from one screen straight to another
+// (menu to Help, one dialog to the next) does not shrink and grow in between.
 void _schedule() {
   _timer?.cancel();
   _timer = Timer(const Duration(milliseconds: 150), () => _apply());
@@ -120,10 +146,15 @@ class PcRoomy extends StatefulWidget {
 }
 
 class _PcRoomyState extends State<PcRoomy> {
+  // Hidden until the window has grown, so it never shows cut off.
+  bool _ready = false;
+
   @override
   void initState() {
     super.initState();
-    pcNeedRoom(this, size: widget.size);
+    pcNeedRoom(this, size: widget.size).whenComplete(() {
+      if (mounted) setState(() => _ready = true);
+    });
   }
 
   @override
@@ -133,5 +164,6 @@ class _PcRoomyState extends State<PcRoomy> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) =>
+      Opacity(opacity: _ready ? 1 : 0, child: widget.child);
 }

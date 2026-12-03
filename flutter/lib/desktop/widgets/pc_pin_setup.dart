@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_code_card.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
@@ -16,6 +17,16 @@ Future<bool> pcNeedsPin() async {
   if (pcIsPortable()) return false;
   if (!bind.mainIsInstalled() || bind.isOutgoingOnly()) return false;
   return (await bind.mainGetCommon(key: 'permanent-password-set')) == 'false';
+}
+
+/// The app opens on a Passcode or PIN screen (stick to unlock or set up, or
+/// a PC PIN to choose), so the window must open full size, not as the bar.
+Future<bool> pcOpensOnCodeScreen() async {
+  if (pcIsPortable()) {
+    final (state, _) = await pcStickState();
+    return state == 'setup' || state == 'locked';
+  }
+  return pcNeedsPin();
 }
 
 /// Saves the PIN as the permanent password and makes it the only way in.
@@ -42,6 +53,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
   final _pin2 = TextEditingController();
   String _error = '';
   bool _saving = false;
+  final _shown = <TextEditingController>{};
 
   @override
   void dispose() {
@@ -87,7 +99,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
         const SizedBox(height: 6),
         TextField(
           controller: c,
-          obscureText: true,
+          obscureText: !_shown.contains(c),
           autofocus: !last,
           maxLength: 6,
           keyboardType: TextInputType.number,
@@ -101,7 +113,11 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
               fontWeight: FontWeight.w600,
               letterSpacing: 24 * .3,
               color: PcColors.strong),
-          decoration: InputDecoration(
+          decoration: pcEyeDecoration(
+              shown: _shown.contains(c),
+              onToggle: () => setState(() =>
+                  _shown.contains(c) ? _shown.remove(c) : _shown.add(c)),
+              InputDecoration(
             counterText: '',
             filled: true,
             fillColor: PcColors.input,
@@ -112,7 +128,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(color: PcColors.accent)),
-          ),
+          )),
         ),
       ],
     );

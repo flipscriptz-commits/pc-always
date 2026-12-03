@@ -207,6 +207,7 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
   final _b = TextEditingController();
   String _error = '';
   bool _saving = false;
+  final _shown = <TextEditingController>{};
 
   @override
   void dispose() {
@@ -250,7 +251,7 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
         const SizedBox(height: 6),
         TextField(
           controller: c,
-          obscureText: true,
+          obscureText: !_shown.contains(c),
           autofocus: !last,
           maxLength: kPcPasscodeMax,
           keyboardType: TextInputType.number,
@@ -266,7 +267,11 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
               fontWeight: FontWeight.w600,
               letterSpacing: 24 * .3,
               color: PcColors.strong),
-          decoration: InputDecoration(
+          decoration: pcEyeDecoration(
+              shown: _shown.contains(c),
+              onToggle: () => setState(() =>
+                  _shown.contains(c) ? _shown.remove(c) : _shown.add(c)),
+              InputDecoration(
             counterText: '',
             filled: true,
             fillColor: PcColors.input,
@@ -277,7 +282,7 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(color: PcColors.accent)),
-          ),
+          )),
         ),
       ],
     );
