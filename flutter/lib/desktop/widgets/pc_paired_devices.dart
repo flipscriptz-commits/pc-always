@@ -1,5 +1,5 @@
 // PC Always: "Paired devices" on the home PC. Lists every USB stick (or
-// computer) paired with this PC. Remove stops that device at once: its key no
+// computer) paired with this PC. Forget stops that device at once: its key no
 // longer works and any session it has open is closed (see src/server/pairing.rs).
 
 import 'dart:convert';
@@ -83,7 +83,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
         shape: RoundedRectangleBorder(
             side: const BorderSide(color: PcColors.edge),
             borderRadius: BorderRadius.circular(16)),
-        title: Text('Remove $what?',
+        title: Text('Forget $what?',
             style: const TextStyle(
                 fontFamily: kPcUiFont,
                 fontWeight: FontWeight.w800,
@@ -92,7 +92,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
           width: 320,
           child: Text(
               'It stops working right away, and any session it has open ends. '
-              "To use it again, enter this PC's PC PIN on it.",
+              "To use it again, enter this PC's PC PIN on it once.",
               style: TextStyle(
                   fontFamily: kPcUiFont,
                   fontSize: 13,
@@ -107,7 +107,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remove',
+            child: const Text('Forget',
                 style: TextStyle(
                     fontFamily: kPcUiFont,
                     fontWeight: FontWeight.w700,
@@ -120,7 +120,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
     final r = await bind.mainGetCommon(key: 'pca-paired-remove:$id');
     if (!mounted) return;
     if (r != 'ok') {
-      setState(() => _error = "Couldn't remove it. Try again.");
+      setState(() => _error = "Couldn't forget it. Try again.");
     }
     _load();
   }
@@ -158,7 +158,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
         TextButton(
           onPressed: () => _remove(d.id, d.name),
           style: TextButton.styleFrom(foregroundColor: kColorWarn),
-          child: const Text('Remove',
+          child: const Text('Forget',
               style: TextStyle(
                   fontFamily: kPcUiFont, fontWeight: FontWeight.w700)),
         ),
@@ -192,7 +192,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
               const SizedBox(height: 4),
               const Text(
                   'These connect to this PC without the PC PIN. '
-                  'Remove one if it is lost or you no longer use it.',
+                  'Forget one if it is lost or you no longer use it.',
                   style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: 13,
@@ -246,7 +246,7 @@ class _PcPairedDevicesState extends State<_PcPairedDevices> {
                   TextButton(
                     onPressed: () => _remove('*', 'all paired devices'),
                     style: TextButton.styleFrom(foregroundColor: kColorWarn),
-                    child: const Text('Remove all',
+                    child: const Text('Forget all',
                         style: TextStyle(fontFamily: kPcUiFont)),
                   ),
                 const Spacer(),

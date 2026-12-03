@@ -38,8 +38,7 @@ class PcPinRequest {
 
   String get note {
     if (notice != 'unpaired') return '';
-    final what = remember == 'stick' ? 'This USB stick' : 'This computer';
-    return "$what isn't paired with this PC any more. "
+    return 'This PC no longer recognises this device. '
         'Enter the PC PIN to pair it again.';
   }
 

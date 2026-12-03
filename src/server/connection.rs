@@ -2719,7 +2719,8 @@ impl Connection {
     }
 
     fn validate_password(&mut self, allow_permanent_password: bool) -> bool {
-        if password::temporary_enabled() {
+        // PC Always: one-time passwords are never accepted, only the PC PIN.
+        if false && password::temporary_enabled() {
             let password = password::temporary_password();
             if self.validate_password_plain(&password) {
                 self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::TemporaryPassword);
@@ -3005,6 +3006,15 @@ impl Connection {
         }
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            // PC Always: a USB stick copy only connects out; nobody connects to it.
+            #[cfg(windows)]
+            if hbb_common::config::portable_config_dir().is_some() {
+                self.send_login_error(
+                    "That code belongs to a PC Always USB stick. A stick can only connect to other PCs; it can't be connected to.",
+                )
+                .await;
+                return false;
+            }
             if !self.check_login_scope(&lr).await {
                 return false;
             }
@@ -3140,8 +3150,13 @@ impl Connection {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
-            if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
-                || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
+            // PC Always: there is no click-to-accept; the PC PIN (or a pairing
+            // key) is required whatever the approve-mode setting says.
+            if false
+                && ((password::approve_mode() == ApproveMode::Click
+                    && !allow_logon_screen_password)
+                    || password::approve_mode() == ApproveMode::Both
+                        && !password::has_valid_password())
             {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 if should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username) {
@@ -3191,25 +3206,17 @@ impl Connection {
                 self.try_start_cm(lr.my_id.clone(), lr.my_name.clone(), self.authorized);
             } else if lr.password.is_empty() {
                 // PC Always: say so straight away while PINs are locked, rather than
-                // asking for a PIN that would be refused. Click-to-accept still works.
-                let locked = if password::approve_mode() == ApproveMode::Password {
-                    super::pin_lockout::locked_secs_left()
-                } else {
-                    None
-                };
-                if let Some(secs) = locked {
+                // asking for a PIN that would be refused.
+                if let Some(secs) = super::pin_lockout::locked_secs_left() {
                     self.send_login_error(super::pin_lockout::locked_error(secs))
                         .await;
                     return true;
                 }
-                #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                if should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username) {
-                    if let Some(keep_alive) = self.prepare_terminal_login_for_authorization().await
-                    {
-                        return keep_alive;
-                    }
-                }
-                self.try_start_cm(lr.my_id, lr.my_name, false);
+                // PC Always: no PIN, no session; nobody can click it in either. The
+                // device is asked for the PC PIN.
+                self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_EMPTY)
+                    .await;
+                return true;
             } else {
                 // PC Always: the whole-PC PIN lockout comes first; nothing is checked,
                 // or counted, while it is on.

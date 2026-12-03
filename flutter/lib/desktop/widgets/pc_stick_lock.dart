@@ -15,6 +15,10 @@ import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_code_card.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
+/// A stick's Passcode: 6 to 20 digits (src/pca_stick.rs checks the same).
+const kPcPasscodeMin = 6;
+const kPcPasscodeMax = 20;
+
 bool? _pcPortable;
 
 /// Running from a USB stick (the portable build). It only connects out: no
@@ -116,7 +120,9 @@ class _PcStickGateState extends State<PcStickGate> {
         asDialog: false,
         icon: Icons.usb_rounded,
         title: 'Unlock your PC Always stick',
-        subtitle: "Enter this stick's 6-digit Passcode.",
+        subtitle: "Enter this stick's Passcode.",
+        minLength: kPcPasscodeMin,
+        maxLength: kPcPasscodeMax,
         button: 'Unlock',
         error: _error,
         busy: _busy,
@@ -207,8 +213,8 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
   }
 
   Future<void> _save() async {
-    if (!RegExp(r'^\d{6}$').hasMatch(_a.text)) {
-      setState(() => _error = 'The Passcode must be exactly 6 digits.');
+    if (_a.text.length < kPcPasscodeMin) {
+      setState(() => _error = 'The Passcode must be at least 6 digits.');
       return;
     }
     if (_a.text != _b.text) {
@@ -243,7 +249,7 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
           controller: c,
           obscureText: true,
           autofocus: !last,
-          maxLength: kPcCodeLength,
+          maxLength: kPcPasscodeMax,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           textAlign: TextAlign.center,
@@ -295,7 +301,7 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
                     color: Colors.white)),
             const SizedBox(height: 6),
             const Text(
-                "You'll type this 6-digit Passcode each time you plug the "
+                "Use 6 digits or more. You'll type this Passcode each time you plug the "
                 'stick in. If the stick is lost, nobody can use your saved '
                 'PCs without it.',
                 textAlign: TextAlign.center,

@@ -4611,11 +4611,11 @@ pub fn handle_login_error(
         return false;
     }
     if err == "PCA_PAIR_INVALID" {
-        // Removed on the home PC, its PC PIN changed, or it was reinstalled:
-        // drop the key and pair again with the PC PIN.
+        // Forgotten on the home PC, its PC PIN changed, or it was reinstalled:
+        // drop the key and the saved PC; the PC PIN pairs it again.
         let id = lc.read().unwrap().id.clone();
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        crate::pca_stick::drop_key(&id);
+        crate::pca_stick::forget(&id);
         lc.write().unwrap().password = Default::default();
         let text = pca_pin_prompt_text(&lc.read().unwrap(), "unpaired");
         interface.msgbox("input-password", "Password Required", &text, "");
@@ -4800,6 +4800,9 @@ pub async fn handle_hash(
     }
     // last password
     let mut password = lc.read().unwrap().password.clone();
+    // PC Always: only the PC PIN typed for this session counts. Saved, preset,
+    // shared or default passwords are never sent (see below).
+    let pca_typed = password.clone();
     // preset password
     if password.is_empty() {
         if !password_preset.is_empty() {
@@ -4848,6 +4851,13 @@ pub async fn handle_hash(
         }
     }
 
+    // PC Always: drop whatever came from a saved or preset password, so a
+    // device without a pairing key is always asked for the PC PIN.
+    if password != pca_typed {
+        log::info!("PC Always: ignoring a saved password; asking for the PC PIN");
+        password = pca_typed;
+        lc.write().unwrap().password_source = Default::default();
+    }
     lc.write().unwrap().password = password.clone();
 
     let request_approval = lc.read().unwrap().skips_saved_password();
@@ -4978,14 +4988,8 @@ pub async fn handle_login_from_ui(
     peer: &mut Stream,
 ) -> ResultType<()> {
     let mut hash_password = if password.is_empty() {
-        let mut password2 = lc.read().unwrap().password.clone();
-        if password2.is_empty() {
-            password2 = lc.read().unwrap().config.password.clone();
-            if !password2.is_empty() {
-                lc.write().unwrap().password_source = Default::default();
-            }
-        }
-        password2
+        // PC Always: never fall back to a saved password.
+        lc.read().unwrap().password.clone()
     } else {
         lc.write().unwrap().password_source = Default::default();
         let mut hasher = Sha256::new();

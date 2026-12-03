@@ -868,10 +868,34 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     // PC Always home: the same prompts as a small dark card in our style.
     if (!bind.isIncomingOnly() && !bind.isOutgoingOnly()) {
       if (content.isEmpty && title.isEmpty) return const SizedBox.shrink();
+      // Plain English for the prompts PC Always users can see.
+      var (t, x, b) = (
+        title.isEmpty ? '' : translate(title),
+        content.isEmpty ? '' : translate(content),
+        btnText.isEmpty ? '' : translate(btnText),
+      );
+      if (content == 'install_daemon_tip') {
+        (t, x, b) = (
+          '',
+          "PC Always isn't running in the background. Start it so you can "
+              'reach this PC from anywhere.',
+          'Start'
+        );
+      } else if (content == 'install_tip') {
+        (t, x, b) = (
+          '',
+          'Install PC Always on this PC so you can reach it from anywhere.',
+          'Install'
+        );
+      } else if (content == 'Your installation is lower version.') {
+        (t, x, b) = ('', 'An older version of PC Always is installed.', 'Update');
+      } else if (btnText == 'Update' || btnText == 'Download') {
+        (t, x, b) = ('', 'A newer version is available.', btnText);
+      }
       return PcNoticeCard(
-        title: title.isEmpty ? '' : translate(title),
-        text: content.isEmpty ? '' : translate(content),
-        button: btnText.isEmpty ? '' : translate(btnText),
+        title: t,
+        text: x,
+        button: b,
         onPressed: onPressed,
         onClose: closeButton == true
             ? () async {

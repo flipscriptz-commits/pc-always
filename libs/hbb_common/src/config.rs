@@ -1140,9 +1140,13 @@ impl Config {
             // \\ServerName\pipe\PipeName
             // where ServerName is either the name of a remote computer or a period, to specify the local computer.
             // https://docs.microsoft.com/en-us/windows/win32/ipc/pipe-names
+            // PC Always: the USB stick copy has its own pipe, so it never talks
+            // to (or copies settings from) a PC Always installed on the same PC.
+            let stick = if portable_config_dir().is_some() { "_stick" } else { "" };
             format!(
-                "\\\\.\\pipe\\{}\\query{}",
+                "\\\\.\\pipe\\{}{}\\query{}",
                 *APP_NAME.read().unwrap(),
+                stick,
                 postfix
             )
         }
