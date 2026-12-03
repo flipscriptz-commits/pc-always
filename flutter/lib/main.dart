@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/overlay.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart' show pcOpensOnCodeScreen;
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/install_page.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart';
@@ -171,6 +172,10 @@ void runMainApp(bool startService) async {
       if (pcFirstLaunch) {
         await windowManager.setSize(kPcFirstWindowSize);
         await windowManager.center();
+      }
+      // Passcode and PIN screens open full size; the bar comes back after.
+      if (await pcOpensOnCodeScreen()) {
+        await pcOpenRoomy(centre: pcFirstLaunch);
       }
     }
     // Check the startup argument, if we successfully handle the argument, we keep the main window hidden.

@@ -27,6 +27,26 @@ String pcWrongCodeText(String what, int left) {
   return 'Wrong $what. Try again.';
 }
 
+/// Show/hide eye for a Passcode or PIN field. A blank of the same width on the
+/// left keeps the centred digits centred. The eye is skipped by Tab.
+InputDecoration pcEyeDecoration(InputDecoration d,
+    {required bool shown, required VoidCallback onToggle, bool enabled = true}) {
+  return d.copyWith(
+    prefixIcon: const SizedBox(width: 44),
+    suffixIcon: ExcludeFocus(
+      child: IconButton(
+        tooltip: shown ? 'Hide' : 'Show',
+        splashRadius: 18,
+        onPressed: enabled ? onToggle : null,
+        icon: Icon(
+            shown ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+            size: 20,
+            color: PcColors.muted),
+      ),
+    ),
+  );
+}
+
 class PcCodeCard extends StatefulWidget {
   const PcCodeCard({
     Key? key,
@@ -99,6 +119,7 @@ class _PcCodeCardState extends State<PcCodeCard> {
   Timer? _timer;
   DateTime? _lockEnd;
   int _left = 0;
+  bool _shown = false;
 
   bool get _locked => _lockEnd != null;
   bool get _waiting => _locked && _left > 0;
@@ -291,7 +312,7 @@ class _PcCodeCardState extends State<PcCodeCard> {
       focusNode: _focus,
       enabled: !_locked,
       autofocus: !_locked,
-      obscureText: true,
+      obscureText: !_shown,
       maxLength: widget.maxLength,
       keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -306,7 +327,11 @@ class _PcCodeCardState extends State<PcCodeCard> {
           fontWeight: FontWeight.w600,
           letterSpacing: 24 * .3,
           color: PcColors.strong),
-      decoration: InputDecoration(
+      decoration: pcEyeDecoration(
+          shown: _shown,
+          enabled: !_locked,
+          onToggle: () => setState(() => _shown = !_shown),
+          InputDecoration(
         counterText: '',
         hintText: _locked ? null : '••••••',
         hintStyle: TextStyle(color: PcColors.hint),
@@ -325,7 +350,7 @@ class _PcCodeCardState extends State<PcCodeCard> {
         focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide(color: PcColors.accent)),
-      ),
+      )),
     );
   }
 
