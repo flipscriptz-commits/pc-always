@@ -201,6 +201,7 @@ class ConnectionPage extends StatefulWidget {
       this.peersTopInset = 0,
       this.compact = false,
       this.bar = false,
+      this.barLeftInset = 0,
       this.onHelp})
       : super(key: key);
 
@@ -209,6 +210,10 @@ class ConnectionPage extends StatefulWidget {
 
   /// Compact and short: code field and Connect side by side in one row.
   final bool bar;
+
+  /// Bar layout: the field row starts at least this far from the left (room
+  /// for the key art).
+  final double barLeftInset;
 
   /// PC Always layout in a small window: only the code field and Connect.
   final bool compact;
@@ -256,7 +261,7 @@ class _ConnectionPageState extends State<ConnectionPage>
     super.initState();
     _allPeersLoader.init(setState);
     _idFocusNode.addListener(onFocusChanged);
-    // PC Always layout: the field starts empty showing "Enter code" and is never
+    // PC Always layout: the field starts empty showing "Enter PC code" and is never
     // filled in automatically (no last-ID restore, nothing written on connect).
     if (widget.belowConnect != null) pcKeepCodeFieldEmpty = true;
     if (_idController.text.isEmpty && widget.belowConnect == null) {
@@ -563,7 +568,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                                   border: InputBorder.none,
                                   enabledBorder: InputBorder.none,
                                   focusedBorder: InputBorder.none,
-                                  // "Enter code" is drawn by _buildPcCodeField.
+                                  // "Enter PC code" is drawn by _buildPcCodeField.
                                   contentPadding: EdgeInsets.symmetric(
                                       // Room for a 10-digit code within the 360px column.
                                       horizontal: widget.compact ? 8 : 34,
@@ -834,7 +839,11 @@ class _ConnectionPageState extends State<ConnectionPage>
       return Stack(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, kPcCompactBottomBar),
+            padding: EdgeInsets.fromLTRB(
+                widget.barLeftInset > 20 ? widget.barLeftInset : 20,
+                0,
+                20,
+                kPcCompactBottomBar),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
@@ -903,7 +912,7 @@ class _ConnectionPageState extends State<ConnectionPage>
   }
 
   /// The field's own icons: a link icon on the left and a "?" on the right
-  /// that opens Help; "Enter code" centred while the field is empty.
+  /// that opens Help; "Enter PC code" centred while the field is empty.
   Widget _buildPcFieldOverlay() {
     final compact = widget.compact;
     return ValueListenableBuilder<TextEditingValue>(
@@ -912,16 +921,23 @@ class _ConnectionPageState extends State<ConnectionPage>
         final focused = _idInputFocused.value;
         return Stack(children: [
           if (value.text.isEmpty)
-            Center(
-              child: IgnorePointer(
-                child: Text('Enter code',
-                    style: TextStyle(
-                      fontFamily: kPcCodeFont,
-                      fontSize: compact ? 16 : 20,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: (compact ? 16 : 20) * .02,
-                      color: focused ? PcColors.grey : PcColors.soft,
-                    )),
+            // Kept between the two icons; shrinks in a narrow field.
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: compact ? 26 : 30),
+              child: Center(
+                child: IgnorePointer(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Enter PC code',
+                        style: TextStyle(
+                          fontFamily: kPcCodeFont,
+                          fontSize: compact ? 16 : 20,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: (compact ? 16 : 20) * .02,
+                          color: focused ? PcColors.grey : PcColors.soft,
+                        )),
+                  ),
+                ),
               ),
             ),
           Positioned(

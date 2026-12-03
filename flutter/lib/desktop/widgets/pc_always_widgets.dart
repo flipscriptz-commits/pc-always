@@ -1353,14 +1353,18 @@ class _PcNetworkBackgroundState extends State<PcNetworkBackground> {
     final asset = PcSkin.current.bgAsset;
     if (asset != null) {
       // A picture (Electric Blue's streaks) that drifts a few pixels to and
-      // fro; slightly enlarged so its edges never show.
+      // fro; slightly enlarged so its edges never show. Toned down so it
+      // doesn't compete with the key art.
       final picture = RepaintBoundary(
         child: Transform.scale(
           scale: 1.06,
-          child: SvgPicture.asset(asset,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity),
+          child: Opacity(
+            opacity: .6,
+            child: SvgPicture.asset(asset,
+                fit: BoxFit.cover,
+                width: double.infinity,
+                height: double.infinity),
+          ),
         ),
       );
       return IgnorePointer(
@@ -1378,11 +1382,15 @@ class _PcNetworkBackgroundState extends State<PcNetworkBackground> {
         ),
       );
     }
+    // Toned down so the lines don't compete with the key art.
     return IgnorePointer(
-      child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _NetworkPainter(PcColors.accent, _phase),
-          size: Size.infinite,
+      child: Opacity(
+        opacity: .6,
+        child: RepaintBoundary(
+          child: CustomPaint(
+            painter: _NetworkPainter(PcColors.accent, _phase),
+            size: Size.infinite,
+          ),
         ),
       ),
     );
@@ -1500,6 +1508,149 @@ class _NetworkPainter extends CustomPainter {
       old.accent != accent || old.phase != phase;
 }
 
+/// The home art (the PC Always key, a transparent PNG), drawn straight onto
+/// the window background in every layout, tilted a little towards upright.
+/// It scales smoothly with the window: its visible part is about 64% of the
+/// window height, as wide as the room left of the code field allows, near
+/// the left edge and in the upper part of the space between the logo strip
+/// and the status bar / tiles. It never reaches the window edges, the logo,
+/// the code field, Connect, the status bar or the tiles.
+class PcKeyArt extends StatelessWidget {
+  const PcKeyArt(
+      {Key? key,
+      this.columnWidth,
+      this.top = 0,
+      this.bottom = 0,
+      this.opacity = .85})
+      : super(key: key);
+
+  /// Brighter in the compact layouts, where the key is small.
+  final double opacity;
+
+  /// Width of the centred code field / Connect column. Null in the bar
+  /// window, where the field row makes room for the key instead (see
+  /// [barInset]).
+  final double? columnWidth;
+
+  /// Space kept free above (logo strip) and below (status bar, tiles).
+  final double top, bottom;
+
+  static const asset = 'assets/pc_key_art.png';
+
+  /// Picture size in pixels.
+  static const _pw = 1144.0, _ph = 1466.0;
+
+  /// The picture turns about this point (the middle of its visible part).
+  static const _pivot = Offset(547.5, 751.5);
+
+  /// Extra turn clockwise, towards upright: 20% of the key's ~38° tilt.
+  static const _turn = 7.5 * math.pi / 180;
+
+  /// The visible part after the turn, in picture pixels around [_pivot]
+  /// (measured from the picture; the rest is fully transparent).
+  static const _box = Rect.fromLTRB(-443, -579, 434, 591);
+
+  static const _margin = 6.0;
+
+  /// Smallest visible height when the window allows it (the minimum window
+  /// size gives at least this), so the key and its logo stay recognisable.
+  static const _minHeight = 140.0;
+
+  /// Visible height as a share of the window height.
+  static const _heightShare = .64;
+
+  /// Where the visible part sits in the free height: 0 top, .5 middle.
+  static const _lift = .2;
+
+  /// Where it sits in the free width: 0 left, .5 middle.
+  static const _shift = .25;
+
+  /// Bar window: narrowest field row (field 190, gap 16, Connect 130) plus
+  /// its 20px right padding.
+  static const _barRowMin = 190.0 + 16 + 130 + 20;
+
+  /// Gap kept between the key and the code field; grows smoothly with the
+  /// window (16 to 26px).
+  static double gap(double windowWidth) =>
+      (windowWidth * .026).clamp(16.0, 26.0).toDouble();
+
+  /// The visible part's rectangle (after the turn) for a [body] of that
+  /// size; null if there is no room at all.
+  static Rect? _visible(Size body,
+      {double? columnWidth, double top = 0, double bottom = 0}) {
+    final ww = body.width, wh = body.height;
+    final band = wh - top - bottom;
+    // Bar window: the field row keeps at least _barRowMin, so the field never
+    // gets squeezed; the key takes what is left.
+    final right = columnWidth == null
+        ? math.min(ww / 3, ww - _barRowMin - gap(ww))
+        : math.min(ww / 3, ww / 2 - columnWidth / 2 - gap(ww));
+    final span = right - _margin;
+    final aspect = _box.width / _box.height;
+    var h = math.min(math.max(wh * _heightShare, _minHeight), band - 8);
+    var w = h * aspect;
+    if (w > span) {
+      w = span;
+      h = w / aspect;
+    }
+    if (w < 10 || h < 14) return null;
+    return Rect.fromLTWH(_margin + (span - w) * _shift,
+        top + 4 + (band - 8 - h) * _lift, w, h);
+  }
+
+  /// Where the whole, unturned picture goes; [build] turns it about [_pivot].
+  static Rect? place(Size body,
+      {double? columnWidth, double top = 0, double bottom = 0}) {
+    final v = _visible(body,
+        columnWidth: columnWidth, top: top, bottom: bottom);
+    if (v == null) return null;
+    final s = v.width / _box.width;
+    final pivot = Offset(v.left - _box.left * s, v.top - _box.top * s);
+    return Rect.fromLTWH(pivot.dx - _pivot.dx * s, pivot.dy - _pivot.dy * s,
+        _pw * s, _ph * s);
+  }
+
+  /// Bar window: how far from the left the field row starts, to leave the key
+  /// its room.
+  static double barInset(Size body, {double top = 0, double bottom = 0}) {
+    final v = _visible(body, top: top, bottom: bottom);
+    return v == null ? 0 : v.right + gap(body.width);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: LayoutBuilder(builder: (context, box) {
+        final r = place(box.biggest,
+            columnWidth: columnWidth, top: top, bottom: bottom);
+        if (r == null) return const SizedBox.shrink();
+        final dpr = MediaQuery.of(context).devicePixelRatio;
+        return Stack(children: [
+          Positioned.fromRect(
+            rect: r,
+            child: Transform.rotate(
+              angle: _turn,
+              alignment: Alignment(
+                  _pivot.dx / _pw * 2 - 1, _pivot.dy / _ph * 2 - 1),
+              child: Opacity(
+                opacity: opacity,
+                child: Image.asset(asset,
+                    width: r.width,
+                    height: r.height,
+                    fit: BoxFit.contain,
+                    // Decoded at twice the drawn size and scaled with the
+                    // best filter, so thin details survive.
+                    filterQuality: FilterQuality.high,
+                    cacheHeight:
+                        (r.height * dpr * 2).round().clamp(1, _ph.toInt())),
+              ),
+            ),
+          ),
+        ]);
+      }),
+    );
+  }
+}
 class PcAmbientGlow extends StatelessWidget {
   const PcAmbientGlow({Key? key}) : super(key: key);
 
@@ -1716,10 +1867,11 @@ bool pcIsBar(BoxConstraints c) => c.maxHeight < 260;
 
 /// First launch: a wide, short bar (title bar, code field and Connect in one
 /// row, then status, this PC's code and gear).
-const kPcFirstWindowSize = Size(500, 200);
+const kPcFirstWindowSize = Size(550, 235);
 
 /// The window cannot be made smaller than this.
-const kPcMinWindowSize = Size(420, 180);
+/// (At this size the key art is still clearly recognisable.)
+const kPcMinWindowSize = Size(550, 235);
 
 const _kAlwaysOnTopKey = 'pca-always-on-top';
 
@@ -2082,6 +2234,16 @@ class _PcSideMenuState extends State<PcSideMenu>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // The installed PC's own code, always findable here. The
+                  // USB stick has no code of its own (it only connects out).
+                  if (!pcIsPortable()) ...[
+                    const _PcMenuOwnCode(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 6, horizontal: 6),
+                      child: Divider(height: 1, color: PcColors.edge),
+                    ),
+                  ],
                   _item(Icons.settings_outlined, translate('Settings'),
                       widget.onSettings),
                   _item(Icons.history, 'Recent & saved PCs', widget.onRecent),
@@ -2186,6 +2348,70 @@ class _PcSideMenuState extends State<PcSideMenu>
           ),
         );
       },
+    );
+  }
+}
+
+/// Gear panel: "This PC's code", the code itself and a copy button.
+class _PcMenuOwnCode extends StatelessWidget {
+  const _PcMenuOwnCode();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 6, 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text("This PC's code",
+              style: TextStyle(
+                  fontFamily: kPcUiFont, fontSize: 12, color: PcColors.muted)),
+          const SizedBox(height: 2),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: gFFI.serverModel.serverId,
+            builder: (context, value, _) {
+              final code = value.text.trim();
+              return Row(children: [
+                // Shrinks to fit a narrow panel; never cut off.
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: SelectableText(code.isEmpty ? '…' : code,
+                        style: TextStyle(
+                            fontFamily: kPcCodeFont,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 18 * .06,
+                            color: PcColors.strong)),
+                  ),
+                ),
+                Tooltip(
+                  message: translate('Copy'),
+                  child: GestureDetector(
+                    onTap: code.isEmpty
+                        ? null
+                        : () {
+                            Clipboard.setData(
+                                ClipboardData(text: code.replaceAll(' ', '')));
+                            showToast(translate('Copied'));
+                          },
+                    child: SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: Center(
+                          child: PcHoverIcon(
+                              icon: Icons.copy_rounded,
+                              size: 17,
+                              color: PcColors.soft)),
+                    ),
+                  ),
+                ),
+              ]);
+            },
+          ),
+        ],
+      ),
     );
   }
 }

@@ -10,6 +10,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_add_pc.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_prompt.dart';
 import 'package:flutter_hbb/utils/pc_auto_resolution.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
@@ -933,7 +934,8 @@ class FfiModel with ChangeNotifier {
     } else if (type == 'input-2fa') {
       enter2FaDialog(sessionId, dialogManager);
     } else if (type == 'input-password') {
-      pcPinPrompt(sessionId, dialogManager, text: text ?? '');
+      pcPinPrompt(sessionId, dialogManager,
+          text: text ?? '', peerId: parent.target?.id ?? '');
     } else if (type == 'pca-pin-locked') {
       pcPinLockedPrompt(sessionId, dialogManager,
           text: text ?? '',
@@ -1372,6 +1374,11 @@ class FfiModel with ChangeNotifier {
     bind.mainLoadRecentPeers();
 
     parent.target?.dialogManager.dismissAll();
+    // PC Always: a PC just added with "+ Add a PC": ask for its name.
+    if (!isCache && parent.target != null) {
+      pcAfterLogin(peerId, '${evt['hostname'] ?? ''}',
+          parent.target!.dialogManager);
+    }
     _pi.version = evt['version'];
     // Note: Relative mouse mode is NOT auto-enabled on connect.
     // Users must manually enable it via toolbar or keyboard shortcut (Ctrl+Alt+Shift+M).

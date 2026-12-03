@@ -1,7 +1,8 @@
-// PC Always home: up to 3 shortcut tiles for the most-used PCs (bottom-right).
-// Each shows the PC's name (renamable: right-click) and an online dot, and
-// connects in one click. With no PCs yet, one tile, "Set up your Home PC",
-// opens the installer download page.
+// PC Always home: shortcut tiles (bottom-right) for up to 3 paired PCs, the
+// most-used first. Each shows the PC's name (renamable: right-click) and an
+// online dot, and connects in one click. "+ Add a PC" is always last: it asks
+// for a PC's code and connects; the right PC PIN, with "Remember" ticked
+// (the default), pairs that PC here and it gets its own tile.
 
 import 'dart:async';
 import 'dart:convert';
@@ -12,11 +13,9 @@ import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
-import 'package:url_launcher/url_launcher_string.dart';
-
-/// Where "Set up your Home PC" goes, until the website exists.
-const kPcDownloadUrl =
-    'https://***REMOVED***/releases';
+import 'package:flutter/services.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_add_pc.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 
 const _kUseCountsKey = 'pca-use-counts';
 const kPcMaxTiles = 3;
@@ -41,12 +40,13 @@ Future<void> pcCountUse(String id) async {
   await bind.mainSetLocalOption(key: _kUseCountsKey, value: json.encode(m));
 }
 
-/// The PCs for the tiles: most connections first, then most recent.
-List<Peer> pcTilePeers() {
+/// The paired PCs for the tiles ([paired]: their ids): most connections
+/// first, then most recent.
+List<Peer> pcTilePeers(Set<String> paired) {
   final counts = _useCounts();
   final own = gFFI.serverModel.serverId.text.replaceAll(' ', '');
   final peers = gFFI.recentPeersModel.peers
-      .where((p) => p.id.isNotEmpty && p.id != own)
+      .where((p) => p.id.isNotEmpty && p.id != own && paired.contains(p.id))
       .toList();
   final order = {for (var i = 0; i < peers.length; i++) peers[i].id: i};
   peers.sort((a, b) {
@@ -75,12 +75,15 @@ class PcQuickTiles extends StatefulWidget {
 class _PcQuickTilesState extends State<PcQuickTiles> {
   Timer? _online;
 
+  /// Ids of the recent PCs this copy is paired with (has a key for).
+  Set<String> _paired = {};
+
   @override
   void initState() {
     super.initState();
     gFFI.recentPeersModel.addListener(_changed);
     bind.mainLoadRecentPeers();
-    _queryOnline();
+    _loadPaired();
     _online =
         Timer.periodic(const Duration(seconds: 30), (_) => _queryOnline());
   }
@@ -94,14 +97,42 @@ class _PcQuickTilesState extends State<PcQuickTiles> {
 
   void _changed() {
     if (!mounted) return;
-    // A new list (not only online changes): ask who is online now.
-    if (gFFI.recentPeersModel.event == UpdateEvent.load) _queryOnline();
+    // A new list (not only online changes): check pairing, then ask who is
+    // online now.
+    if (gFFI.recentPeersModel.event == UpdateEvent.load) _loadPaired();
     setState(() {});
   }
 
+  Future<void> _loadPaired() async {
+    final paired = <String>{};
+    for (final p in gFFI.recentPeersModel.peers) {
+      if (p.id.isEmpty) continue;
+      try {
+        if (await bind.mainGetCommon(key: 'pca-is-paired:${p.id}') == 'true') {
+          paired.add(p.id);
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() => _paired = paired);
+    _queryOnline();
+  }
+
   void _queryOnline() {
-    final ids = pcTilePeers().map((p) => p.id).toList();
+    final ids = pcTilePeers(_paired).map((p) => p.id).toList();
     if (ids.isNotEmpty) bind.queryOnlines(ids: ids);
+  }
+
+  /// "+ Add a PC": asks for the PC's code and "Remember", then connects. The
+  /// PC PIN prompt that follows starts with that "Remember" choice and pairs
+  /// the PC; then the session window asks for its name (see pc_add_pc.dart).
+  Future<void> _addPc() async {
+    final r = await showDialog<_PcAddResult>(
+        context: context, builder: (_) => const _PcAddDialog());
+    if (r == null || !mounted) return;
+    await pcSetAddPending(r.id, r.remember);
+    if (!mounted) return;
+    connect(context, r.id);
   }
 
   Future<void> _rename(Peer p) async {
@@ -164,28 +195,25 @@ class _PcQuickTilesState extends State<PcQuickTiles> {
 
   @override
   Widget build(BuildContext context) {
-    final peers = pcTilePeers();
-    final tiles = peers.isEmpty
-        ? [
-            _PcTile(
-              small: widget.small,
-              icon: Icons.add_rounded,
-              title: 'Set up your Home PC',
-              subtitle: 'Get PC Always',
-              onTap: () => launchUrlString(kPcDownloadUrl),
-            )
-          ]
-        : peers
-            .map((p) => _PcTile(
-                  small: widget.small,
-                  icon: Icons.computer_rounded,
-                  title: pcPeerName(p),
-                  subtitle: formatID(p.id),
-                  online: p.online,
-                  onTap: () => _connect(p),
-                  onRename: () => _rename(p),
-                ))
-            .toList();
+    final tiles = [
+      for (final p in pcTilePeers(_paired))
+        _PcTile(
+          small: widget.small,
+          icon: Icons.computer_rounded,
+          title: pcPeerName(p),
+          subtitle: formatID(p.id),
+          online: p.online,
+          onTap: () => _connect(p),
+          onRename: () => _rename(p),
+        ),
+      _PcTile(
+        small: widget.small,
+        icon: Icons.add_rounded,
+        title: 'Add a PC',
+        subtitle: 'Save a PC here for $kPcOneClick connect',
+        onTap: _addPc,
+      ),
+    ];
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -214,7 +242,7 @@ class _PcTile extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback? onRename;
 
-  /// Null: no dot (the set-up tile).
+  /// Null: no dot (the "Add a PC" tile).
   final bool? online;
   final bool small;
 
@@ -231,7 +259,7 @@ class _PcTileState extends State<_PcTile> {
     final online = widget.online;
     final tile = AnimatedContainer(
       duration: const Duration(milliseconds: 150),
-      width: small ? 112 : 132,
+      constraints: BoxConstraints(minWidth: small ? 112 : 132),
       height: small ? 48 : 58,
       padding: EdgeInsets.symmetric(horizontal: small ? 9 : 11),
       decoration: BoxDecoration(
@@ -246,17 +274,20 @@ class _PcTileState extends State<_PcTile> {
               ]
             : const [],
       ),
-      child: Row(children: [
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(widget.icon, size: small ? 17 : 20, color: PcColors.accent),
         SizedBox(width: small ? 7 : 9),
-        Expanded(
+        // Sized to the text, so names are never cut off.
+        Padding(
+          padding: const EdgeInsets.only(right: 2),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(widget.title,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
                   style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: small ? 12 : 13,
@@ -265,7 +296,7 @@ class _PcTileState extends State<_PcTile> {
               const SizedBox(height: 2),
               Text(widget.subtitle,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
                   style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: small ? 10.5 : 11,
@@ -298,7 +329,7 @@ class _PcTileState extends State<_PcTile> {
     );
     return Tooltip(
       message: widget.onRename == null
-          ? 'Download PC Always for the PC you want to reach'
+          ? 'Pair a PC with its code and PC PIN'
           : 'Connect to ${widget.title}  ·  right-click to rename',
       waitDuration: const Duration(milliseconds: 600),
       child: MouseRegion(
@@ -312,6 +343,144 @@ class _PcTileState extends State<_PcTile> {
           child: tile,
         ),
       ),
+    );
+  }
+}
+
+class _PcAddResult {
+  const _PcAddResult(this.id, this.remember);
+  final String id;
+  final bool remember;
+}
+
+/// "+ Add a PC": the PC's code and "Remember". Continue (enabled once a code
+/// is entered) returns them, the code without spaces.
+class _PcAddDialog extends StatefulWidget {
+  const _PcAddDialog();
+
+  @override
+  State<_PcAddDialog> createState() => _PcAddDialogState();
+}
+
+class _PcAddDialogState extends State<_PcAddDialog> {
+  final _code = TextEditingController();
+  String _error = '';
+  bool _remember = true;
+
+  bool get _hasCode => _code.text.replaceAll(RegExp(r'\s'), '').isNotEmpty;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final id = _code.text.replaceAll(RegExp(r'\s'), '');
+    if (id.isEmpty) return;
+    if (pcIsOwnCode(id)) {
+      setState(() => _error = kPcOwnCodeMessage);
+      return;
+    }
+    Navigator.of(context).pop(_PcAddResult(id, _remember));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: PcColors.bg,
+      shape: RoundedRectangleBorder(
+          side: BorderSide(color: PcColors.edge),
+          borderRadius: BorderRadius.circular(16)),
+      title: Text('Add a PC',
+          style: TextStyle(
+              fontFamily: kPcUiFont,
+              fontWeight: FontWeight.w800,
+              color: PcColors.strong)),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+                'Enter the code of the PC you want to connect to. Followed by '
+                'its PIN. Keep "Remember" checked and it\'s saved here for '
+                '$kPcOneClick connect in the future.',
+                style: TextStyle(
+                    fontFamily: kPcUiFont,
+                    fontSize: 13,
+                    height: 1.4,
+                    color: PcColors.soft)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _code,
+              autofocus: true,
+              cursorColor: PcColors.accent,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[0-9 ]')),
+                LengthLimitingTextInputFormatter(16),
+              ],
+              style: TextStyle(
+                  fontFamily: kPcCodeFont,
+                  fontSize: 18,
+                  letterSpacing: 1.5,
+                  color: PcColors.strong),
+              decoration: InputDecoration(
+                hintText: 'Enter PC code',
+                hintStyle: TextStyle(color: PcColors.muted),
+                errorText: _error.isEmpty ? null : _error,
+                errorMaxLines: 3,
+                focusedBorder: UnderlineInputBorder(
+                    borderSide: BorderSide(color: PcColors.accent)),
+              ),
+              onChanged: (_) => setState(() => _error = ''),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 10),
+            // Same wording as the PC PIN prompt's tickbox.
+            InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => setState(() => _remember = !_remember),
+              child: Row(children: [
+                Checkbox(
+                  value: _remember,
+                  activeColor: PcColors.accent,
+                  checkColor: PcColors.ink,
+                  side: BorderSide(color: PcColors.soft),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                  onChanged: (v) => setState(() => _remember = v ?? true),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                    pcIsPortable()
+                        ? 'Remember on this USB stick'
+                        : 'Remember on this computer',
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: 13,
+                        color: PcColors.text)),
+              ]),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('Cancel',
+              style: TextStyle(fontFamily: kPcUiFont, color: PcColors.soft)),
+        ),
+        TextButton(
+          onPressed: _hasCode ? _submit : null,
+          child: Text('Continue',
+              style: TextStyle(
+                  fontFamily: kPcUiFont,
+                  fontWeight: FontWeight.w700,
+                  color: _hasCode ? PcColors.accent : PcColors.muted)),
+        ),
+      ],
     );
   }
 }
