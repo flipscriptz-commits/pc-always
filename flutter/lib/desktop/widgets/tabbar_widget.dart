@@ -730,7 +730,7 @@ class _DesktopTabState extends State<DesktopTab>
                       fontFamily: 'Inter',
                       fontSize: 14.5,
                       fontWeight: FontWeight.w500,
-                      color: PcColors.strong)),
+                      color: PcColors.accent)),
             ]),
           ),
         ),

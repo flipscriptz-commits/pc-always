@@ -256,17 +256,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 height: kPcCompactBottomBar - 6,
                 child: Row(
                   children: [
-                    // Shrinks a little rather than overflow at the smallest size.
-                    const Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: PcOwnCode(compact: true),
-                        ),
-                      ),
-                    ),
                     const PcStatusDot(),
+                    const Spacer(),
                     const SizedBox(width: 6),
                     if (!bind.isDisableSettings())
                       Obx(() => PcGearButton(

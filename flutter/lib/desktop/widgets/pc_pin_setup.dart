@@ -120,7 +120,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return pcScrollNoBar(context, Container(
       color: PcColors.bg,
       child: Center(
         child: SingleChildScrollView(
@@ -197,6 +197,6 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

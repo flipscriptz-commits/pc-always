@@ -761,11 +761,11 @@ class _ConnectionPageState extends State<ConnectionPage>
                 children: [
                   // Same height as the code line below, so the field and the
                   // Connect button stay exactly centred.
-                  const SizedBox(height: 14 + PcOwnCode.height),
+                  const SizedBox(height: 10 + PcOwnCode.height),
                   _buildPcCodeField(context),
                   const SizedBox(height: 14),
                   PcConnectButton(onPressed: () => onConnect()),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   const PcOwnCode(),
                 ],
               ),
@@ -828,9 +828,14 @@ class _ConnectionPageState extends State<ConnectionPage>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Same height as this PC's code below, so the field and
+                  // Connect stay centred.
+                  const SizedBox(height: 8 + PcOwnCode.height),
                   _buildPcCodeField(context),
                   const SizedBox(height: 18),
                   PcConnectButton(onPressed: () => onConnect(), compact: true),
+                  const SizedBox(height: 8),
+                  const PcOwnCode(),
                 ],
               ),
             ),
