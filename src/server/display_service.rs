@@ -578,12 +578,72 @@ pub fn set_last_changed_resolution(display_name: &str, original: (i32, i32), cha
     match lock.get_mut(display_name) {
         Some(res) => res.changed = changed,
         None => {
+            crate::common::pca_debug_log(&format!(
+                "remote display '{}' original resolution {}x{} recorded",
+                display_name, original.0, original.1
+            ));
             lock.insert(
                 display_name.to_owned(),
                 ChangedResolution { original, changed },
             );
         }
     }
+    crate::common::pca_debug_log(&format!(
+        "remote display '{}' changing to {}x{} (original {}x{})",
+        display_name,
+        changed.0,
+        changed.1,
+        lock.get(display_name).map(|r| r.original.0).unwrap_or(original.0),
+        lock.get(display_name).map(|r| r.original.1).unwrap_or(original.1),
+    ));
+    pca_persist_changed_resolutions(&lock);
+}
+
+/// PC Always: config key holding the original resolutions of displays changed
+/// by a session, so they can be put back even if this process ends before the
+/// session does (crash, restart). Cleared once restored.
+const PCA_CHANGED_RESOLUTIONS_KEY: &str = "pca-changed-resolutions";
+
+fn pca_persist_changed_resolutions(map: &HashMap<String, ChangedResolution>) {
+    let originals: HashMap<&String, (i32, i32)> =
+        map.iter().map(|(name, r)| (name, r.original)).collect();
+    let value = if originals.is_empty() {
+        String::new()
+    } else {
+        serde_json::to_string(&originals).unwrap_or_default()
+    };
+    hbb_common::config::Config::set_option(PCA_CHANGED_RESOLUTIONS_KEY.to_owned(), value);
+}
+
+/// PC Always: at server start, put back any resolution a previous run changed
+/// but never restored (that run ended without the last session closing).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn pca_restore_persisted_resolutions() {
+    let raw = hbb_common::config::Config::get_option(PCA_CHANGED_RESOLUTIONS_KEY);
+    if raw.is_empty() {
+        return;
+    }
+    let originals: HashMap<String, (i32, i32)> = match serde_json::from_str(&raw) {
+        Ok(m) => m,
+        Err(e) => {
+            crate::common::pca_debug_log(&format!("bad saved resolutions '{}': {}", raw, e));
+            hbb_common::config::Config::set_option(PCA_CHANGED_RESOLUTIONS_KEY.to_owned(), String::new());
+            return;
+        }
+    };
+    for (name, (w, h)) in originals {
+        match crate::platform::change_resolution(&name, w as _, h as _) {
+            Ok(_) => crate::common::pca_debug_log(&format!(
+                "remote display '{}' restored to its original {}x{} (left over from an earlier run)",
+                name, w, h
+            )),
+            Err(e) => crate::common::pca_debug_log(&format!(
+                "error: could not restore remote display '{}' to {}x{}: {}",
+                name, w, h, e
+            )),
+        }
+    }
+    hbb_common::config::Config::set_option(PCA_CHANGED_RESOLUTIONS_KEY.to_owned(), String::new());
 }
 
 #[inline]
@@ -592,18 +652,20 @@ pub fn restore_resolutions() {
     for (name, res) in CHANGED_RESOLUTIONS.read().unwrap().iter() {
         let (w, h) = res.original;
         log::info!("Restore resolution of display '{}' to ({}, {})", name, w, h);
-        if let Err(e) = crate::platform::change_resolution(name, w as _, h as _) {
-            log::error!(
-                "Failed to restore resolution of display '{}' to ({},{}): {}",
-                name,
-                w,
-                h,
-                e
-            );
+        match crate::platform::change_resolution(name, w as _, h as _) {
+            Ok(_) => crate::common::pca_debug_log(&format!(
+                "remote display '{}' restored to its original {}x{}",
+                name, w, h
+            )),
+            Err(e) => crate::common::pca_debug_log(&format!(
+                "error: failed to restore remote display '{}' to {}x{}: {}",
+                name, w, h, e
+            )),
         }
     }
     // Can be cleared because restore resolutions is called when there is no client connected.
     CHANGED_RESOLUTIONS.write().unwrap().clear();
+    pca_persist_changed_resolutions(&HashMap::new());
 }
 
 #[inline]

@@ -1909,22 +1909,60 @@ class PcWindowDragArea extends StatelessWidget {
 /// Height of the frameless home screen's top strip (drag area and window buttons).
 const double kPcCaptionHeight = 30;
 
-/// Width taken by the minimize and close buttons in the top-right corner.
-const double kPcCaptionButtonsWidth = 2 * 34 + 6;
+/// Width taken by the minimize, maximize and close buttons in the top-right
+/// corner.
+const double kPcCaptionButtonsWidth = 3 * 34 + 6;
 
 /// The strip's small logo: about 19px tall (1 = the original 70px header logo).
 const double kPcCaptionLogoScale = .27;
 
 /// The home screen has no title bar: this strip along the top moves the window
-/// (Windows snap included, as it uses the system move), double-click does
-/// nothing, and small minimize and close buttons sit in the top-right.
+/// (Windows snap included, as it uses the system move), double-click
+/// maximizes or restores it, and small minimize, maximize/restore and close
+/// buttons sit in the top-right.
 /// It lies over the screen: the drag area is translucent, so whatever is under
 /// it still gets its clicks.
-class PcCaptionStrip extends StatelessWidget {
+class PcCaptionStrip extends StatefulWidget {
   const PcCaptionStrip({Key? key, this.onClose}) : super(key: key);
 
   /// Asked before closing, like the old title bar's close button.
   final Future<bool> Function()? onClose;
+
+  @override
+  State<PcCaptionStrip> createState() => _PcCaptionStripState();
+}
+
+class _PcCaptionStripState extends State<PcCaptionStrip> with WindowListener {
+  bool _maximized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    windowManager.addListener(this);
+    windowManager.isMaximized().then((v) {
+      if (mounted && v != _maximized) setState(() => _maximized = v);
+    });
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
+
+  @override
+  void onWindowMaximize() => setState(() => _maximized = true);
+
+  @override
+  void onWindowUnmaximize() => setState(() => _maximized = false);
+
+  Future<void> _toggleMaximize() async {
+    if (await windowManager.isMaximized()) {
+      await windowManager.unmaximize();
+    } else {
+      await windowManager.maximize();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1938,6 +1976,7 @@ class PcCaptionStrip extends StatelessWidget {
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   onPanStart: (_) => windowManager.startDragging(),
+                  onDoubleTap: _toggleMaximize,
                 ),
               ),
               // Small logo top-left; it lets presses through, so the
@@ -1958,11 +1997,19 @@ class PcCaptionStrip extends StatelessWidget {
             onTap: () => windowManager.minimize(),
           ),
           _PcCaptionButton(
+            tooltip: _maximized ? 'Restore' : 'Maximize',
+            icon: _maximized
+                ? Icons.filter_none_rounded
+                : Icons.crop_square_rounded,
+            iconSize: _maximized ? 12 : 15,
+            onTap: _toggleMaximize,
+          ),
+          _PcCaptionButton(
             tooltip: 'Close',
             icon: Icons.close_rounded,
             isClose: true,
             onTap: () async {
-              if (await onClose?.call() ?? true) {
+              if (await widget.onClose?.call() ?? true) {
                 // Same as the old close button: the main window's own close
                 // handling (tray, open sessions) runs from here.
                 Future.delayed(Duration.zero, () => windowManager.close());
@@ -1976,16 +2023,51 @@ class PcCaptionStrip extends StatelessWidget {
   }
 }
 
+/// Lays [child] out at the window size divided by [scale], then scales it up
+/// evenly to fill the window: the whole home layout grows in a large or
+/// maximized window instead of staying small in the middle.
+class PcScaledLayout extends StatelessWidget {
+  const PcScaledLayout({Key? key, required this.scale, required this.child})
+      : super(key: key);
+  final double scale;
+  final Widget child;
+
+  /// Scale for a window of [size]: 1 up to about 1100x700 (the approved
+  /// layout unchanged), then growing evenly with the window, at most 1.8.
+  static double scaleFor(Size size) {
+    final s = math.min(size.width / 1100, size.height / 700);
+    return s.clamp(1.0, 1.8).toDouble();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (scale <= 1.0) return child;
+    return LayoutBuilder(builder: (context, c) {
+      return FittedBox(
+        fit: BoxFit.fill,
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: c.maxWidth / scale,
+          height: c.maxHeight / scale,
+          child: child,
+        ),
+      );
+    });
+  }
+}
+
 class _PcCaptionButton extends StatefulWidget {
   const _PcCaptionButton(
       {required this.tooltip,
       required this.icon,
       required this.onTap,
+      this.iconSize = 15,
       this.isClose = false});
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onTap;
+  final double iconSize;
   final bool isClose;
 
   @override
@@ -2026,7 +2108,7 @@ class _PcCaptionButtonState extends State<_PcCaptionButton> {
               height: 24,
               decoration: BoxDecoration(
                   color: bg, borderRadius: BorderRadius.circular(6)),
-              child: Icon(widget.icon, size: 15, color: fg),
+              child: Icon(widget.icon, size: widget.iconSize, color: fg),
             ),
           ),
         ),

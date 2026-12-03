@@ -13,6 +13,7 @@ import '../common/widgets/toolbar.dart'
     show allowDisplaySwitchInPrivacyMode, showVirtualDisplayMenu;
 import '../consts.dart';
 import '../desktop/widgets/remote_toolbar.dart' show ToolbarState;
+import '../desktop/widgets/pc_fullscreen_bar.dart' show pcToggleFullscreen;
 import 'chat_model.dart' show ChatModel, MessageKey, VoiceCallStatus;
 import '../desktop/widgets/tabbar_widget.dart' show DesktopTabController;
 import '../models/model.dart';
@@ -333,8 +334,14 @@ void registerSessionShortcutActions(
   // browser fullscreen. Native mobile is permanently full-screen, so the
   // action is intentionally not registered there.
   if (isDesktop || isWeb) {
-    ffi.shortcutModel.register(kShortcutActionToggleFullscreen, () {
-      stateGlobal.setFullscreen(!stateGlobal.fullscreen.value);
+    // PC Always: leaves full screen whichever way it was entered (app flag or
+    // the window's own state); see pc_fullscreen_bar.dart.
+    ffi.shortcutModel.register(kShortcutActionToggleFullscreen, () async {
+      if (isWeb) {
+        stateGlobal.setFullscreen(!stateGlobal.fullscreen.value);
+      } else {
+        await pcToggleFullscreen();
+      }
     });
   }
 

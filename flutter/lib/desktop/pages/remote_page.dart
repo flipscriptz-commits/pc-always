@@ -160,6 +160,10 @@ class _RemotePageState extends State<RemotePage>
           widget.tabController?.state.listen(_onMacOSTabStateChanged);
     }
     Get.put<FFI>(_ffi, tag: widget.id);
+    // PC Always: the full-screen shortcut works from the start of the session,
+    // not only once the first picture has arrived.
+    _ffi.shortcutModel
+        .register(kShortcutActionToggleFullscreen, pcToggleFullscreen);
     _ffi.imageModel.addCallbackOnFirstImage((String peerId) {
       _ffi.canvasModel.activateLocalCursor();
       showKBLayoutTypeChooserIfNeeded(
@@ -795,7 +799,7 @@ class _RemotePageState extends State<RemotePage>
                       : remoteToolbar(context)),
               _ffi.ffiModel.pi.isSet.isFalse ? emptyOverlay() : Offstage(),
               // PC Always: top-centre bar to leave full screen or disconnect.
-              PcFullscreenBar(peerId: widget.id),
+              PcFullscreenBar(peerId: widget.id, ffi: _ffi),
             ],
           ),
         ],

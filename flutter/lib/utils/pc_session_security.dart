@@ -9,6 +9,7 @@
 
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:get/get.dart';
@@ -40,7 +41,26 @@ void pcOnSessionSecure(dynamic args) {
     pcOutgoingSessionSecure[key] = secure;
   } else {
     pcOutgoingSessionSecure.remove(key);
+    pcWatchLocalDisplaysAfterSession(key);
   }
+}
+
+/// Main window (debug log): after a session closes, note this PC's display
+/// modes and held modifier keys for a minute: right away and at 60s always,
+/// in between only when something changed.
+void pcWatchLocalDisplaysAfterSession(String key) {
+  void snap(String reason) {
+    try {
+      bind.mainSetCommon(key: 'pca-log-displays', value: reason);
+    } catch (_) {}
+  }
+
+  snap('session $key closed');
+  for (final s in [1, 2, 3, 5, 8, 12, 20, 30, 45]) {
+    Future.delayed(Duration(seconds: s), () => snap(''));
+  }
+  Future.delayed(const Duration(seconds: 60),
+      () => snap('60s after session $key closed'));
 }
 
 /// Main window: forget sessions whose window has closed.
