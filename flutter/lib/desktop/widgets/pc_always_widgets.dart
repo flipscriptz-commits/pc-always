@@ -1204,11 +1204,11 @@ class PcNoticeCard extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Smoky background: soft white/silver wavy light streaks sweeping in from the
-// top-left and bottom-right corners, over a faint glow in the skin's accent.
-// Drawn in code relative to the window size, so it scales from the compact
-// window to maximised. Kept to the corners and very faint, so the code field,
-// Connect and this PC's code stay easy to read.
+// Network background: small dots linked by thin lines, like a network, with
+// a few soft Wi-Fi arcs, tinted lightly with the skin's accent. The dots
+// drift and pulse slowly. Drawn in code relative to the window size, so it
+// scales from the bar window to maximised. Kept to the sides and very faint,
+// so the code field, Connect and this PC's code stay easy to read.
 
 const _kAnimatedBgKey = 'pca-animated-bg';
 
@@ -1226,20 +1226,20 @@ Future<void> pcSetAnimatedBg(bool on) async {
   await bind.mainSetLocalOption(key: _kAnimatedBgKey, value: on ? '' : 'N');
 }
 
-class PcSmokeBackground extends StatefulWidget {
-  const PcSmokeBackground({Key? key}) : super(key: key);
+class PcNetworkBackground extends StatefulWidget {
+  const PcNetworkBackground({Key? key}) : super(key: key);
 
   /// One full drift cycle.
   static const cycle = Duration(seconds: 24);
 
   @override
-  State<PcSmokeBackground> createState() => _PcSmokeBackgroundState();
+  State<PcNetworkBackground> createState() => _PcNetworkBackgroundState();
 }
 
 /// The drift is slow, so it is drawn at about 12 frames a second (not 60),
 /// and not at all while the window is minimised or hidden, during a remote
 /// session, with Windows animations off, or when switched off in the menu.
-class _PcSmokeBackgroundState extends State<PcSmokeBackground> {
+class _PcNetworkBackgroundState extends State<PcNetworkBackground> {
   static const _frame = Duration(milliseconds: 83);
   static const _idle = Duration(seconds: 1);
 
@@ -1294,8 +1294,8 @@ class _PcSmokeBackgroundState extends State<PcSmokeBackground> {
     if (_running) {
       _clock.start();
       final ms = _clock.elapsedMilliseconds %
-          PcSmokeBackground.cycle.inMilliseconds;
-      _phase.value = ms / PcSmokeBackground.cycle.inMilliseconds;
+          PcNetworkBackground.cycle.inMilliseconds;
+      _phase.value = ms / PcNetworkBackground.cycle.inMilliseconds;
       _schedule(_frame);
     } else {
       // Paused: keep the current picture, look again in a second.
@@ -1309,7 +1309,7 @@ class _PcSmokeBackgroundState extends State<PcSmokeBackground> {
     return IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(
-          painter: _SmokePainter(PcColors.accent, _phase),
+          painter: _NetworkPainter(PcColors.accent, _phase),
           size: Size.infinite,
         ),
       ),
@@ -1317,19 +1317,31 @@ class _PcSmokeBackgroundState extends State<PcSmokeBackground> {
   }
 }
 
-class _SmokePainter extends CustomPainter {
-  _SmokePainter(this.accent, this.phase) : super(repaint: phase);
+class _NetworkPainter extends CustomPainter {
+  _NetworkPainter(this.accent, this.phase) : super(repaint: phase);
   final Color accent;
   final ValueListenable<double> phase;
 
-  // One corner's streaks, in fractions of the window (top-left corner).
-  // Each: start, control 1, control 2, end, width, opacity.
-  static const _streaks = <List<double>>[
-    [-.08, .02, .18, -.06, .30, .26, .58, .00, .060, .050],
-    [-.08, .14, .16, .04, .34, .40, .52, .10, .045, .045],
-    [-.08, .27, .12, .16, .30, .52, .44, .22, .040, .038],
-    [-.08, .40, .08, .30, .24, .62, .34, .38, .034, .030],
-    [-.06, -.04, .22, -.10, .36, .16, .66, -.04, .028, .040],
+  /// Dot positions (fractions of the window) and their own drift phase,
+  /// fixed so the pattern is the same every time. None in the middle
+  /// column (code field, Connect, this PC's code) or behind the corner logo.
+  static final List<List<double>> _nodes = () {
+    final r = math.Random(20260412);
+    final out = <List<double>>[];
+    while (out.length < 30) {
+      final x = r.nextDouble(), y = r.nextDouble();
+      if ((x - .5).abs() < .24) continue;
+      if (x > .74 && y > .78) continue;
+      out.add([x, y, r.nextDouble() * 2 * math.pi, .7 + r.nextDouble() * .6]);
+    }
+    return out;
+  }();
+
+  /// Wi-Fi arcs: centre (fractions) and size (fraction of the diagonal).
+  static const _wifi = <List<double>>[
+    [.11, .34, .045],
+    [.90, .30, .035],
+    [.16, .86, .030],
   ];
 
   @override
@@ -1339,66 +1351,80 @@ class _SmokePainter extends CustomPainter {
     final d = math.sqrt(w * w + h * h);
     final rect = Offset.zero & size;
     final t = phase.value * 2 * math.pi;
+    final tint = Color.lerp(Colors.white, accent, .55)!;
 
-    // Faint accent glow in the two corners, breathing very slightly.
-    final glow = .10 + .015 * math.sin(t);
-    for (final corner in [Offset.zero, Offset(w, h)]) {
+    // Faint accent glow in the two corners.
+    for (final corner in [const Alignment(-1, -1), const Alignment(1, 1)]) {
       canvas.drawRect(
           rect,
           Paint()
             ..shader = RadialGradient(
-              center: Alignment(corner.dx == 0 ? -1 : 1, corner.dy == 0 ? -1 : 1),
+              center: corner,
               radius: .9,
               colors: [
-                accent.withOpacity(glow),
-                accent.withOpacity(.035),
+                accent.withOpacity(.08),
+                accent.withOpacity(.025),
                 accent.withOpacity(0),
               ],
               stops: const [0, .45, 1],
             ).createShader(rect));
     }
 
-    // Wavy streaks: a wide blurred band of smoke and a thin silver core. The
-    // curve's middle points sway on their own slow loops; the ends barely move.
-    final silver = Color.lerp(Colors.white, accent, .12)!;
-    for (final mirror in [false, true]) {
-      Offset p(double x, double y) =>
-          mirror ? Offset(w - x * w, h - y * h) : Offset(x * w, y * h);
-      for (var i = 0; i < _streaks.length; i++) {
-        final s = _streaks[i];
-        final k = t + i * 1.3 + (mirror ? math.pi : 0);
-        final c1dx = .025 * math.sin(k), c1dy = .030 * math.cos(k * .9 + .4);
-        final c2dx = .030 * math.cos(k + 1.1), c2dy = .035 * math.sin(k + .7);
-        final edy = .012 * math.sin(k + 2.0);
-        final a = p(s[0], s[1]);
-        final c1 = p(s[2] + c1dx, s[3] + c1dy);
-        final c2 = p(s[4] + c2dx, s[5] + c2dy);
-        final e = p(s[6], s[7] + edy);
-        final path = Path()
-          ..moveTo(a.dx, a.dy)
-          ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, e.dx, e.dy);
-        canvas.drawPath(
-            path,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeCap = StrokeCap.round
-              ..strokeWidth = d * s[8]
-              ..color = silver.withOpacity(s[9])
-              ..maskFilter = MaskFilter.blur(BlurStyle.normal, d * .018));
-        canvas.drawPath(
-            path,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeCap = StrokeCap.round
-              ..strokeWidth = math.max(1.0, d * .0016)
-              ..color = Colors.white.withOpacity(s[9] * 1.3)
-              ..maskFilter = MaskFilter.blur(BlurStyle.normal, d * .002));
+    // Dots drift on small loops of their own.
+    final drift = d * .012;
+    final pts = [
+      for (final n in _nodes)
+        Offset(n[0] * w + drift * math.sin(t * n[3] + n[2]),
+            n[1] * h + drift * math.cos(t * n[3] * .8 + n[2] * 1.7)),
+    ];
+
+    // Links between nearby dots, fainter the longer they are.
+    final reach = math.max(70.0, d * .17);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (var i = 0; i < pts.length; i++) {
+      for (var j = i + 1; j < pts.length; j++) {
+        final dist = (pts[i] - pts[j]).distance;
+        if (dist > reach) continue;
+        line.color = tint.withOpacity(.10 * (1 - dist / reach));
+        canvas.drawLine(pts[i], pts[j], line);
+      }
+    }
+
+    // Dots: a soft accent halo and a small bright centre, gently pulsing.
+    final r0 = math.max(1.4, d * .0022);
+    final halo = Paint()..maskFilter = MaskFilter.blur(BlurStyle.normal, r0 * 2);
+    final dot = Paint();
+    for (var i = 0; i < pts.length; i++) {
+      final pulse = .5 + .5 * math.sin(t * 2 + _nodes[i][2]);
+      halo.color = accent.withOpacity(.06 + .06 * pulse);
+      canvas.drawCircle(pts[i], r0 * 2.6, halo);
+      dot.color = tint.withOpacity(.20 + .12 * pulse);
+      canvas.drawCircle(pts[i], r0, dot);
+    }
+
+    // Wi-Fi arcs: three rings above a dot, a slow ripple running outwards.
+    final arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = math.max(1.2, d * .0018);
+    for (var k = 0; k < _wifi.length; k++) {
+      final c = Offset(_wifi[k][0] * w, _wifi[k][1] * h);
+      final step = d * _wifi[k][2] / 3;
+      dot.color = tint.withOpacity(.22);
+      canvas.drawCircle(c, r0, dot);
+      for (var i = 1; i <= 3; i++) {
+        final ripple = .5 + .5 * math.sin(t * 3 - i * 1.1 + k * 2.1);
+        arc.color = accent.withOpacity(.05 + .08 * ripple);
+        canvas.drawArc(Rect.fromCircle(center: c, radius: step * i),
+            -math.pi * .75, math.pi * .5, false, arc);
       }
     }
   }
 
   @override
-  bool shouldRepaint(_SmokePainter old) =>
+  bool shouldRepaint(_NetworkPainter old) =>
       old.accent != accent || old.phase != phase;
 }
 
