@@ -9,7 +9,7 @@ Future<void> showPcAboutDialog(BuildContext context) {
   return showDialog(
     context: context,
     barrierColor: Colors.black.withOpacity(.85),
-    builder: (context) => const _PcAboutDialog(),
+    builder: (context) => const PcRoomy(child: _PcAboutDialog()),
   );
 }
 

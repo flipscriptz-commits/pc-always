@@ -53,6 +53,15 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
         page: DesktopHomePage(
           key: const ValueKey(kTabLabelHomePage),
         )));
+    // Settings needs a bigger window than the home bar while it is in front.
+    ever<DesktopTabState>(tabController.state, (s) {
+      final i = s.selected;
+      if (i >= 0 && i < s.tabs.length && s.tabs[i].key == kTabLabelSettingPage) {
+        pcNeedRoom(kTabLabelSettingPage, size: kPcSettingsRoomySize);
+      } else {
+        pcReleaseRoom(kTabLabelSettingPage);
+      }
+    });
     if (bind.isIncomingOnly()) {
       tabController.onSelected = (key) {
         if (key == kTabLabelHomePage) {

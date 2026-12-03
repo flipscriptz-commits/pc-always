@@ -140,6 +140,8 @@ class _PcStickGateState extends State<PcStickGate> {
     } else {
       child = const SizedBox.shrink();
     }
+    // The Passcode screens need more room than the bar window.
+    if (_state == 'setup' || _state == 'locked') child = PcRoomy(child: child);
     return Container(
       color: PcColors.bg,
       child: Center(

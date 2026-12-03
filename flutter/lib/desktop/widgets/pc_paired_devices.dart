@@ -15,7 +15,7 @@ bool pcHasPairedDevices() =>
     !pcIsPortable() && bind.mainIsInstalled() && !bind.isOutgoingOnly();
 
 void showPcPairedDevices(BuildContext context) {
-  showDialog(context: context, builder: (_) => const _PcPairedDevices());
+  showDialog(context: context, builder: (_) => const PcRoomy(child: _PcPairedDevices()));
 }
 
 class _Device {
