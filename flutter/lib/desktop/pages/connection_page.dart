@@ -21,6 +21,7 @@ import '../../common/widgets/autocomplete.dart';
 import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 import '../../desktop/widgets/pc_always_widgets.dart';
+import '../../desktop/widgets/pc_skin.dart';
 
 class OnlineStatusWidget extends StatefulWidget {
   const OnlineStatusWidget({Key? key, this.onSvcStatusChanged})
@@ -949,11 +950,28 @@ class _ConnectionPageState extends State<ConnectionPage>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Stack(
-          children: [
-            _buildIdAutocomplete(context),
-            Positioned.fill(child: _buildPcFieldOverlay()),
-          ],
+        // How to get the code: only the ways this build really offers.
+        Tooltip(
+          message: kPcCodeHelp,
+          waitDuration: const Duration(milliseconds: 500),
+          preferBelow: true,
+          textStyle: TextStyle(
+              fontFamily: kPcUiFont,
+              fontSize: 12.5,
+              height: 1.45,
+              color: PcColors.text),
+          decoration: BoxDecoration(
+            color: PcSkin.current.bar,
+            border: Border.all(color: PcColors.accent.withOpacity(.5)),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Stack(
+            children: [
+              _buildIdAutocomplete(context),
+              Positioned.fill(child: _buildPcFieldOverlay()),
+            ],
+          ),
         ),
         if (hint)
           // Pulled up under the digits (the field has its own padding).
@@ -1047,3 +1065,12 @@ class _ConnectionPageState extends State<ConnectionPage>
 
 /// Height of the "(remote computer)" line under the code field.
 const double _kPcRemoteHintHeight = 20;
+
+/// Hover help on "Enter PC code".
+const kPcCodeHelp = 'Where to find the PC code:\n'
+    '•  On that PC, PC Always shows it as "Your code" under Connect.\n'
+    '   The person there can read it out, or copy it and send it to you.\n'
+    '•  Or there: gear menu > "Share this PC" (when Stick-only mode is off).\n'
+    '•  Your home PC: its code is the start of your recovery code.\n'
+    '•  Saved PCs: click one under Favorites, no code needed.\n'
+    'PC Always must be installed on that PC (a USB stick has no code).';
