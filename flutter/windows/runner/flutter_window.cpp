@@ -18,6 +18,7 @@
 #include <optional>
 #include <memory>
 
+#include "pc_min_size.h"
 #include "win32_desktop.h"
 
 namespace {
@@ -164,6 +165,8 @@ bool FlutterWindow::OnCreate() {
         registry->GetRegistrarForPlugin("TextureRgbaRendererPlugin"));
     FlutterGpuTextureRendererPluginCApiRegisterWithRegistrar(
         registry->GetRegistrarForPlugin("FlutterGpuTextureRendererPluginCApi"));
+    // PC Always: minimum size measured from the window's content.
+    PcMinSizeRegister(flutter_view_controller);
   });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 

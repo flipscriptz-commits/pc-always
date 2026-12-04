@@ -2781,7 +2781,7 @@ fn pca_common(key: &str) -> Option<String> {
         if key == "pca-paired-devices" {
             return Some(pca_ipc_get("pca-paired-devices").unwrap_or_else(|| "[]".to_owned()));
         }
-        // Phase 3: home PC setup from a stick, recovery, stick-only mode.
+        // Phase 3: home PC setup from a stick, recovery.
         if key == "pca-has-home-pc" {
             return Some(pca_stick::has_home_pc().to_string());
         }
@@ -2818,18 +2818,6 @@ fn pca_common(key: &str) -> Option<String> {
             return Some(crate::pc_always::start_finish_from_home(pin));
             #[cfg(not(windows))]
             return Some(format!("error:windows only{}", &pin[..0]));
-        }
-        if key == "pca-stick-only" {
-            return Some(pca_ipc_get("pca-stick-only").unwrap_or_else(|| "unknown".to_owned()));
-        }
-        if let Some(args) = key.strip_prefix("pca-stick-only-set:") {
-            // "<on|off>|<PC PIN>"
-            let (on, pin) = args.split_once('|').unwrap_or(("on", ""));
-            let req = serde_json::json!({ "on": on != "off", "pin": pin }).to_string();
-            return Some(match crate::ipc::pca_request("pca-stick-only", req) {
-                Ok(r) => r,
-                Err(e) => format!("error:{}", e),
-            });
         }
         if let Some(id) = key.strip_prefix("pca-paired-remove:") {
             return Some(match crate::ipc::set_config("pca-paired-remove", id.to_owned()) {

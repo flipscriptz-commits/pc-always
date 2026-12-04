@@ -30,7 +30,7 @@ env:
   # version this vcpkg commit asks for. Both come from PyPI, not github.com.
   VCPKG_CMAKE_VERSION: "4.3.0"
   NINJA_VERSION: "1.13.2"
-  VERSION: "0.4.0"
+  VERSION: "0.4.1"
 
 jobs:
   generate-bridge:

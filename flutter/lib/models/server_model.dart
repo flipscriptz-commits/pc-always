@@ -586,8 +586,8 @@ class ServerModel with ChangeNotifier {
         onTap: () {},
         page: desktop.buildConnectionCard(client)));
     // PC Always: less intrusive. A connection already let in (PC PIN or a
-    // paired stick) does not jump on top; its window shows briefly, then
-    // goes to the taskbar. Only one waiting for approval comes to the front.
+    // paired stick) never shows its window or takes the focus: it stays in
+    // the taskbar. Only one waiting for approval comes to the front.
     Future.delayed(Duration.zero, () async {
       if (!hideCm && !client.authorized) windowOnTop(null);
     });

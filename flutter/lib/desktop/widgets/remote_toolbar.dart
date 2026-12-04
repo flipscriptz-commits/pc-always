@@ -10,6 +10,8 @@ import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
+    show kPcMinGap, pcSetSubWindowMinSize;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
@@ -682,6 +684,9 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     super.dispose();
   }
 
+  /// Last toolbar size the window's minimum was set from.
+  Size? _pcSentMin;
+
   @override
   Widget build(BuildContext context) {
     return Obx(() {
@@ -705,6 +710,13 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
         if (ro is RenderBox && ro.hasSize) {
           final s = ro.size;
           if (_toolbarSize.value != s) _toolbarSize.value = s;
+          // PC Always: the session window cannot be dragged smaller than its
+          // open toolbar (with a gap on each side) under the tab bar.
+          if (collapse.isFalse && _pcSentMin != s) {
+            _pcSentMin = s;
+            pcSetSubWindowMinSize(Size(s.width + 2 * kPcMinGap,
+                kDesktopRemoteTabBarHeight + s.height + 2 * kPcMinGap));
+          }
         }
       });
 

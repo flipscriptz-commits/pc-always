@@ -14,7 +14,8 @@ Plug-and-play USB remote access for Windows, sold under Pro Netwerx LLC. Pair a 
 
 ## Home screen (approved)
 - Full size: logo bottom-right at 1.5x, code field ("Enter code") and yellow Connect button centred, centred title bar, this PC's code shown
-- Compact mode: no logo, just code field and Connect, small code and gear at bottom
+- One layout only (compact and bar layouts removed): the window stops shrinking at a minimum size measured from the real content, so nothing is ever cut off, hidden or moved
+- Favorites always shown at full width, never hidden
 - Gear menu: Share this PC, Recent & saved PCs, Help page
 
 ## Must-haves before selling

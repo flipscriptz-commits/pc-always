@@ -22,6 +22,7 @@ import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'pc_room.dart';
+import 'pc_tiles.dart' show PcFavoritesColumn;
 import 'pc_skin.dart';
 export 'pc_room.dart';
 export 'pc_skin.dart';
@@ -774,8 +775,6 @@ class _PcGearButtonState extends State<PcGearButton> {
   bool _open = false;
 
   Future<void> _showMenu(BuildContext context) async {
-    if (widget.onShare != null) await pcRefreshStickOnly();
-    if (!context.mounted) return;
     final box = context.findRenderObject() as RenderBox;
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox;
@@ -818,31 +817,7 @@ class _PcGearButtonState extends State<PcGearButton> {
                 style: TextStyle(
                     fontFamily: kPcUiFont, fontSize: 12, color: PcColors.muted)),
           ),
-          if (pcStickOnlyOn.value)
-            PopupMenuItem(
-                enabled: false,
-                height: 52,
-                child: Opacity(
-                  opacity: .55,
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const _PcMenuRow(
-                            icon: Icons.share_outlined,
-                            label: 'Share this PC with someone you trust'),
-                        Padding(
-                          padding: const EdgeInsets.only(left: 28),
-                          child: Text(kPcShareNeedsStickOnlyOff,
-                              style: TextStyle(
-                                  fontFamily: kPcUiFont,
-                                  fontSize: 12,
-                                  color: PcColors.muted)),
-                        ),
-                      ]),
-                ))
-          else
-            const PopupMenuItem(
+          const PopupMenuItem(
                 value: 'share',
                 height: 40,
                 child: _PcMenuRow(
@@ -1117,10 +1092,16 @@ const kPcStatusGraceSecs = 15;
 final _pcStarted = DateTime.now();
 
 class PcStatusCorner extends StatefulWidget {
-  const PcStatusCorner({Key? key, this.small = false}) : super(key: key);
+  const PcStatusCorner({Key? key, this.small = false, this.longest = false})
+      : super(key: key);
 
   /// Smaller text for the compact layouts.
   final bool small;
+
+  /// Never shown: the longest status there can be ("Service not running",
+  /// "Start service" and "Not encrypted" at once), laid out only to measure
+  /// the room the status needs (see [pcHomeMinBody]).
+  final bool longest;
 
   @override
   State<PcStatusCorner> createState() => _PcStatusCornerState();
@@ -1161,7 +1142,7 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
       final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
           Get.find<RxBool>(tag: 'stop-service').value;
       final svc = stateGlobal.svcStatus.value;
-      final (green, reason) = pcHomeStatus(
+      var (green, reason) = pcHomeStatus(
         stick: pcIsPortable(),
         installed: bind.mainIsInstalled(),
         stopped: stopped,
@@ -1172,15 +1153,24 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
                 : -1,
         secsSinceStart: DateTime.now().difference(_pcStarted).inSeconds,
       );
-      final unencrypted = pcLinkState() == PcLinkState.notEncrypted;
+      var unencrypted = pcLinkState() == PcLinkState.notEncrypted;
+      var showStart =
+          stopped && pcIsPortable() == false && bind.mainIsInstalled();
+      if (widget.longest) {
+        green = false;
+        reason = 'Service not running';
+        unencrypted = true;
+        showStart = true;
+      }
       const red = Color(0xFFE5484D);
       final dot = green ? PcColors.green : red;
+      final message = green
+          ? (pcIsPortable()
+              ? 'Ready to connect'
+              : 'Online: the PC Always service is running and the server can reach this PC')
+          : reason;
       return Tooltip(
-        message: green
-            ? (pcIsPortable()
-                ? 'Ready to connect'
-                : 'Online: the PC Always service is running and the server can reach this PC')
-            : reason,
+        message: message,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1197,7 +1187,7 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
               const SizedBox(width: 7),
               Text(reason, style: textStyle.copyWith(color: red)),
             ],
-            if (stopped && pcIsPortable() == false && bind.mainIsInstalled()) ...[
+            if (showStart) ...[
               const SizedBox(width: 10),
               InkWell(
                 onTap: () => start_service(true),
@@ -1326,21 +1316,10 @@ class PcNoticeCard extends StatelessWidget {
 // scales from the bar window to maximised. Kept to the sides and very faint,
 // so the code field, Connect and this PC's code stay easy to read.
 
-const _kAnimatedBgKey = 'pca-animated-bg';
-
-/// "Animated background" in the gear menu: on unless switched off.
-final ValueNotifier<bool> pcAnimatedBg = ValueNotifier<bool>(() {
-  try {
-    return bind.mainGetLocalOption(key: _kAnimatedBgKey) != 'N';
-  } catch (_) {
-    return true;
-  }
-}());
-
-Future<void> pcSetAnimatedBg(bool on) async {
-  pcAnimatedBg.value = on;
-  await bind.mainSetLocalOption(key: _kAnimatedBgKey, value: on ? '' : 'N');
-}
+/// The background always moves (Windows animations off and the other pauses
+/// below still stop it). The old "Animated background" switch is gone and a
+/// saved "off" (local option pca-animated-bg) is ignored.
+final ValueNotifier<bool> pcAnimatedBg = ValueNotifier<bool>(true);
 
 class PcNetworkBackground extends StatefulWidget {
   const PcNetworkBackground({Key? key}) : super(key: key);
@@ -1590,7 +1569,7 @@ class _NetworkPainter extends CustomPainter {
 class PcKeyArt extends StatelessWidget {
   const PcKeyArt(
       {Key? key,
-      this.columnWidth,
+      this.columnWidth = kPcArtColumn,
       this.top = 0,
       this.bottom = 0,
       this.opacity = .85})
@@ -1599,10 +1578,8 @@ class PcKeyArt extends StatelessWidget {
   /// Brighter in the compact layouts, where the key is small.
   final double opacity;
 
-  /// Width of the centred code field / Connect column. Null in the bar
-  /// window, where the field row makes room for the key instead (see
-  /// [barInset]).
-  final double? columnWidth;
+  /// Width of the centred code field / Connect column.
+  final double columnWidth;
 
   /// Space kept free above (logo strip) and below (status bar, tiles).
   final double top, bottom;
@@ -1637,10 +1614,6 @@ class PcKeyArt extends StatelessWidget {
   /// Where it sits in the free width: 0 left, .5 middle.
   static const _shift = .25;
 
-  /// Bar window: narrowest field row (field 190, gap 16, Connect 130) plus
-  /// its 20px right padding.
-  static const _barRowMin = 190.0 + 16 + 130 + 20;
-
   /// Gap kept between the key and the code field; grows smoothly with the
   /// window (16 to 26px).
   static double gap(double windowWidth) =>
@@ -1649,14 +1622,10 @@ class PcKeyArt extends StatelessWidget {
   /// The visible part's rectangle (after the turn) for a [body] of that
   /// size; null if there is no room at all.
   static Rect? _visible(Size body,
-      {double? columnWidth, double top = 0, double bottom = 0}) {
+      {required double columnWidth, double top = 0, double bottom = 0}) {
     final ww = body.width, wh = body.height;
     final band = wh - top - bottom;
-    // Bar window: the field row keeps at least _barRowMin, so the field never
-    // gets squeezed; the key takes what is left.
-    final right = columnWidth == null
-        ? math.min(ww / 3, ww - _barRowMin - gap(ww))
-        : math.min(ww / 3, ww / 2 - columnWidth / 2 - gap(ww));
+    final right = math.min(ww / 3, ww / 2 - columnWidth / 2 - gap(ww));
     final span = right - _margin;
     final aspect = _box.width / _box.height;
     var h = math.min(math.max(wh * _heightShare, _minHeight), band - 8);
@@ -1672,7 +1641,7 @@ class PcKeyArt extends StatelessWidget {
 
   /// Where the whole, unturned picture goes; [build] turns it about [_pivot].
   static Rect? place(Size body,
-      {double? columnWidth, double top = 0, double bottom = 0}) {
+      {required double columnWidth, double top = 0, double bottom = 0}) {
     final v = _visible(body,
         columnWidth: columnWidth, top: top, bottom: bottom);
     if (v == null) return null;
@@ -1682,11 +1651,12 @@ class PcKeyArt extends StatelessWidget {
         _pw * s, _ph * s);
   }
 
-  /// Bar window: how far from the left the field row starts, to leave the key
-  /// its room.
-  static double barInset(Size body, {double top = 0, double bottom = 0}) {
-    final v = _visible(body, top: top, bottom: bottom);
-    return v == null ? 0 : v.right + gap(body.width);
+  /// Whether the home body [body] shows the key at no less than its own
+  /// minimum height (the full layout's placement).
+  static bool fullSizeAt(Size body) {
+    final v = _visible(body,
+        columnWidth: kPcArtColumn, top: kPcArtTop, bottom: kPcArtBottom);
+    return v != null && v.height >= _minHeight - .5;
   }
 
   @override
@@ -1904,7 +1874,7 @@ void pcShowNotice(String text,
   });
 }
 
-const kPcStickOnlyNote =
+const kPcPortableNote =
     'This stick connects out only. To reach this PC remotely, install PC Always.';
 
 class PcOwnCode extends StatelessWidget {
@@ -1923,7 +1893,7 @@ class PcOwnCode extends StatelessWidget {
         child: Center(
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(kPcStickOnlyNote,
+            child: Text(kPcPortableNote,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontFamily: kPcUiFont,
@@ -1998,42 +1968,70 @@ class PcOwnCode extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Compact window (small sizes): the code field, Connect and this PC's code in
-// the middle; a status dot and a small gear along the bottom.
+// One home layout at every size. The window cannot be dragged smaller than the
+// size its content really needs, measured from the laid-out widgets (see
+// [pcHomeMinBody]); nothing hides, collapses or moves as it shrinks.
 
-/// Below this home-body size the compact layout is used.
-bool pcIsCompact(BoxConstraints c) => c.maxWidth < 640 || c.maxHeight < 400;
+/// The centred code column (field, Connect, this PC's code), measured.
+final pcHomeColumnKey = GlobalKey();
 
-/// Short, wide home body: code field and Connect side by side in one row,
-/// this PC's code in the bottom bar between the status dot and the gear.
-bool pcIsBar(BoxConstraints c) => c.maxHeight < 260;
+/// The prompt cards (install, update, permissions) above the column, measured.
+final pcHomeCardsKey = GlobalKey();
 
-/// First launch: a wide, short bar (title bar, code field and Connect in one
-/// row, then status, this PC's code and gear).
-const kPcFirstWindowSize = Size(550, 235);
+/// Favorites column width (the approved size; never narrower).
+const double kPcFavoritesWidth = 240;
 
-/// The window cannot be made smaller than this.
-/// (At this size the key art is still clearly recognisable.)
-const kPcMinWindowSize = Size(550, 235);
+/// Gap kept between any two elements at the minimum size.
+const double kPcMinGap = 12;
 
-const _kAlwaysOnTopKey = 'pca-always-on-top';
+/// Where the full layout puts things (shared with [pcHomeMinBody]).
+const double kPcStatusLeft = 18, kPcStatusBottom = 16;
+const double kPcFavoritesRight = 14, kPcFavoritesBottom = 12;
+const double kPcFavoritesTop = kPcCaptionHeight + 10;
+const double kPcCardsTop = 8;
+const double kPcArtTop = kPcCaptionHeight + 4, kPcArtBottom = 78;
+const double kPcArtColumn = 420;
 
-/// "Always on top" from the gear menu (saved per device, so on the stick too).
-bool pcAlwaysOnTop() {
-  try {
-    return bind.mainGetLocalOption(key: _kAlwaysOnTopKey) == 'Y';
-  } catch (_) {
-    return false;
+/// Smallest home body (the window without its frame) where every element
+/// keeps its place and full size: the code [column] centred, the prompt
+/// [cards] above it (zero height when there are none), [favorites] top-right,
+/// the longest [status] bottom-left, and the key art at no less than its own
+/// minimum. All sizes are as laid out, in logical pixels.
+Size pcHomeMinBody({
+  required Size column,
+  required Size cards,
+  required Size favorites,
+  required Size status,
+}) {
+  final fav = favorites.width + kPcFavoritesRight + kPcMinGap;
+  // Width: Favorites right of the centred column (and of the cards when there
+  // are any), the key art left of it, the status line on its own.
+  var w = column.width + 2 * fav;
+  if (cards.height > 0) w = math.max(w, cards.width + 2 * fav);
+  w = math.max(w, kPcStatusLeft + status.width + kPcMinGap);
+  while (!PcKeyArt.fullSizeAt(Size(w, 100000))) {
+    w += 1;
   }
+  // Height: the column, centred, clear of the title bar and the cards above
+  // and of the status line below.
+  final above = math.max(kPcCaptionHeight + kPcMinGap,
+      cards.height > 0 ? kPcCardsTop + cards.height + kPcMinGap : 0.0);
+  final below = kPcStatusBottom + status.height + kPcMinGap;
+  var h = column.height + 2 * math.max(above, below);
+  // Favorites from under the title bar down; clear of the status line when
+  // the two could meet side by side.
+  final side = kPcStatusLeft + status.width + kPcMinGap >
+      w - favorites.width - kPcFavoritesRight;
+  h = math.max(
+      h,
+      kPcFavoritesTop +
+          favorites.height +
+          (side ? kPcMinGap + status.height + kPcStatusBottom : kPcFavoritesBottom));
+  while (!PcKeyArt.fullSizeAt(Size(w, h))) {
+    h += 1;
+  }
+  return Size(w.ceilToDouble(), h.ceilToDouble());
 }
-
-Future<void> pcSetAlwaysOnTop(bool on) async {
-  await windowManager.setAlwaysOnTop(on);
-  await bind.mainSetLocalOption(key: _kAlwaysOnTopKey, value: on ? 'Y' : '');
-}
-
-/// Height kept free at the bottom of the compact window for the bottom bar.
-const double kPcCompactBottomBar = 38;
 
 /// Moves the window when an empty area is pressed and dragged.
 /// Placed underneath the content, so the field and buttons keep their clicks.
@@ -2243,13 +2241,20 @@ class PcScaledLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     if (scale <= 1.0) return child;
     return LayoutBuilder(builder: (context, c) {
-      return FittedBox(
-        fit: BoxFit.fill,
-        alignment: Alignment.topLeft,
-        child: SizedBox(
-          width: c.maxWidth / scale,
-          height: c.maxHeight / scale,
-          child: child,
+      // Pinned to the window's size: with loose constraints FittedBox kept
+      // the child's own (unscaled) size, so a large or maximised window
+      // showed the layout small in its top-left corner.
+      return SizedBox(
+        width: c.maxWidth,
+        height: c.maxHeight,
+        child: FittedBox(
+          fit: BoxFit.fill,
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: c.maxWidth / scale,
+            height: c.maxHeight / scale,
+            child: child,
+          ),
         ),
       );
     });
@@ -2396,29 +2401,6 @@ class _PcStatusDotState extends State<PcStatusDot> {
 // Gear menu as a panel that slides in from the right edge of the window.
 // Closes on a click outside it or on Esc.
 
-/// Home PC: whether Stick-only mode is on. Sharing this PC needs it off, so
-/// "Share this PC" is greyed out while it is on.
-final pcStickOnlyOn = ValueNotifier<bool>(false);
-
-/// Home PC: "on", "off", "needs-setup" (no recovery code yet: "Finish setup")
-/// or "unknown".
-final pcStickOnlyState = ValueNotifier<String>('unknown');
-
-const kPcShareNeedsStickOnlyOff = 'Turn off Stick-only mode to share this PC.';
-const kPcFinishSetupNote = 'Finish setup to turn on Stick-only mode';
-
-void pcSetStickOnlyState(String state) {
-  pcStickOnlyState.value = state;
-  pcStickOnlyOn.value = state == 'on';
-}
-
-Future<void> pcRefreshStickOnly() async {
-  if (pcIsPortable()) return;
-  try {
-    pcSetStickOnlyState(await bind.mainGetCommon(key: 'pca-stick-only'));
-  } catch (_) {}
-}
-
 /// Whether this USB stick has no home PC yet.
 Future<bool> pcStickNeedsHomePcCheck() async {
   try {
@@ -2442,7 +2424,6 @@ class PcSideMenu extends StatefulWidget {
     this.onAbout,
     this.onSetupHome,
     this.onRecover,
-    this.onStickOnly,
     this.width = 260,
     this.bottomInset = 0,
   }) : super(key: key);
@@ -2466,9 +2447,6 @@ class PcSideMenu extends StatefulWidget {
   /// stick has no home PC) and "Recover access".
   final VoidCallback? onSetupHome;
   final VoidCallback? onRecover;
-
-  /// Home PC only: "Stick-only mode".
-  final VoidCallback? onStickOnly;
   final double width;
 
   /// Space left free at the bottom (compact mode keeps its bottom bar visible).
@@ -2488,11 +2466,6 @@ class _PcSideMenuState extends State<PcSideMenu>
   bool _needsHome = false;
 
   void _checkHome() {
-    if (widget.onShare != null || widget.onStickOnly != null) {
-      pcRefreshStickOnly().then((_) {
-        if (mounted) setState(() {});
-      });
-    }
     if (widget.onSetupHome == null) return;
     pcStickNeedsHomePcCheck().then((v) {
       if (mounted && v != _needsHome) setState(() => _needsHome = v);
@@ -2578,7 +2551,12 @@ class _PcSideMenuState extends State<PcSideMenu>
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Column(
+              child: PcMinWhileShown(
+                // While open, the window keeps room for the whole menu: its
+                // header (under the title bar) and every item.
+                part: 'menu',
+                extra: const Size(0, 4 + kPcCaptionHeight + 8 + 32 + 8),
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // The installed PC's own code, always findable here. The
@@ -2591,6 +2569,17 @@ class _PcSideMenuState extends State<PcSideMenu>
                       child: Divider(height: 1, color: PcColors.edge),
                     ),
                   ],
+                  // Favorites are always here too, also when the home screen
+                  // is too narrow to show them beside the code field.
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
+                    child: PcFavoritesColumn(width: widget.width - 28),
+                  ),
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                    child: Divider(height: 1, color: PcColors.edge),
+                  ),
                   _item(Icons.settings_outlined, translate('Settings'),
                       widget.onSettings),
                   _item(Icons.history, 'Recent & saved PCs', widget.onRecent),
@@ -2598,15 +2587,6 @@ class _PcSideMenuState extends State<PcSideMenu>
                     _item(Icons.usb_rounded, 'Paired devices', widget.onPaired!),
                   if (widget.onChangePin != null)
                     _item(Icons.pin_outlined, 'Change PC PIN', widget.onChangePin!),
-                  if (widget.onStickOnly != null)
-                    pcStickOnlyState.value == 'needs-setup'
-                        ? _PcPanelItem(
-                            icon: Icons.verified_user_outlined,
-                            label: 'Finish setup',
-                            note: kPcFinishSetupNote,
-                            onTap: () => _run(widget.onStickOnly!))
-                        : _item(Icons.verified_user_outlined, 'Stick-only mode',
-                            widget.onStickOnly!),
                   if (widget.onSetupHome != null && _needsHome)
                     _item(Icons.home_outlined, 'Set up this PC as your home PC',
                         widget.onSetupHome!),
@@ -2631,24 +2611,6 @@ class _PcSideMenuState extends State<PcSideMenu>
                     padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
                     child: PcSkinPicker(onChanged: () => setState(() {})),
                   ),
-                  _PcSwitchRow(
-                    icon: Icons.push_pin_outlined,
-                    label: 'Always on top',
-                    value: pcAlwaysOnTop(),
-                    onChanged: (v) async {
-                      await pcSetAlwaysOnTop(v);
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                  _PcSwitchRow(
-                    icon: Icons.blur_on_rounded,
-                    label: 'Animated background',
-                    value: pcAnimatedBg.value,
-                    onChanged: (v) async {
-                      await pcSetAnimatedBg(v);
-                      if (mounted) setState(() {});
-                    },
-                  ),
                   if (widget.onShare != null) ...[
                     Padding(
                       padding: EdgeInsets.symmetric(vertical: 6, horizontal: 6),
@@ -2662,18 +2624,11 @@ class _PcSideMenuState extends State<PcSideMenu>
                               fontSize: 12,
                               color: PcColors.muted)),
                     ),
-                    if (pcStickOnlyOn.value)
-                      const _PcPanelItem(
-                          icon: Icons.share_outlined,
-                          label: 'Share this PC with someone you trust',
-                          note: kPcShareNeedsStickOnlyOff,
-                          onTap: null)
-                    else
-                      _item(Icons.share_outlined,
+                    _item(Icons.share_outlined,
                           'Share this PC with someone you trust', widget.onShare!),
                   ],
                 ],
-              ),
+              )),
             ),
           ),
         ],
@@ -2847,65 +2802,14 @@ class PcSkinPicker extends StatelessWidget {
   }
 }
 
-/// Gear menu row with a switch (does not close the menu).
-class _PcSwitchRow extends StatelessWidget {
-  const _PcSwitchRow(
-      {required this.icon,
-      required this.label,
-      required this.value,
-      required this.onChanged});
-  final IconData icon;
-  final String label;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onChanged(!value),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
-          child: Row(children: [
-            Icon(icon, size: 17, color: PcColors.text),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Text(label,
-                  style: const TextStyle(
-                      fontFamily: kPcUiFont,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w500,
-                      color: PcColors.text)),
-            ),
-            Transform.scale(
-              scale: .8,
-              child: Switch(
-                value: value,
-                onChanged: onChanged,
-                activeColor: PcColors.ink,
-                activeTrackColor: PcColors.accent,
-                inactiveThumbColor: PcColors.grey,
-                inactiveTrackColor: PcColors.edge,
-              ),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
 class _PcPanelItem extends StatefulWidget {
   const _PcPanelItem(
-      {required this.icon, required this.label, required this.onTap, this.note});
+      {required this.icon, required this.label, required this.onTap});
   final IconData icon;
   final String label;
 
-  /// Null: greyed out, with [note] saying why.
+  /// Null: greyed out.
   final VoidCallback? onTap;
-  final String? note;
 
   @override
   State<_PcPanelItem> createState() => _PcPanelItemState();
@@ -2929,12 +2833,6 @@ class _PcPanelItemState extends State<_PcPanelItem> {
                     fontSize: 14.5,
                     fontWeight: FontWeight.w500,
                     color: color)),
-            if (widget.note != null) ...[
-              const SizedBox(height: 3),
-              Text(widget.note!,
-                  style: TextStyle(
-                      fontFamily: kPcUiFont, fontSize: 12, color: color)),
-            ],
           ]),
         ),
       ]),
@@ -2971,14 +2869,6 @@ class _PcPanelItemState extends State<_PcPanelItem> {
                             fontSize: 14.5,
                             fontWeight: FontWeight.w500,
                             color: color)),
-                    if (widget.note != null) ...[
-                      const SizedBox(height: 3),
-                      Text(widget.note!,
-                          style: TextStyle(
-                              fontFamily: kPcUiFont,
-                              fontSize: 12,
-                              color: PcColors.accent)),
-                    ],
                   ]),
             ),
           ]),

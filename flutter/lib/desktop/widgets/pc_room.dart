@@ -6,9 +6,11 @@
 // size and place once nothing needs room any more.
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
@@ -90,9 +92,10 @@ Future<void> _apply() async {
       if (before == null) return;
       final now = await windowManager.getBounds();
       // Moved meanwhile: keep the new place, only take back the size.
-      await windowManager.setBounds(grown != null && now.topLeft == grown.topLeft
-          ? before
-          : Rect.fromLTWH(now.left, now.top, before.width, before.height));
+      await windowManager.setBounds(await pcFitOnScreen(
+          grown != null && now.topLeft == grown.topLeft
+              ? before
+              : Rect.fromLTWH(now.left, now.top, before.width, before.height)));
       return;
     }
     var want = Size.zero;
@@ -104,7 +107,7 @@ Future<void> _apply() async {
     _before ??= now;
     var rect = Rect.fromLTWH(now.left, now.top, math.max(now.width, want.width),
         math.max(now.height, want.height));
-    rect = await _keepOnScreen(rect, now.center);
+    rect = await pcFitOnScreen(rect);
     _grown = rect;
     await windowManager.setBounds(rect);
   } catch (e) {
@@ -112,28 +115,70 @@ Future<void> _apply() async {
   }
 }
 
-/// Moves [r] (not resizes) so it fits the work area of the screen the window
-/// is on.
-Future<Rect> _keepOnScreen(Rect r, Offset centre) async {
+/// The work area (screen minus taskbar) of the monitor [r] is mostly on, in
+/// the same logical pixels as the window's bounds; the monitor nearest to
+/// [r]'s centre when it is on none. Null when the monitors are unknown.
+/// Works for any resolution, aspect ratio, display scale and monitor layout:
+/// each monitor's area is divided by its own scale.
+Future<Rect?> _workAreaFor(Rect r) async {
   try {
     final screens = await window_size.getScreenList();
-    if (screens.isEmpty) return r;
+    if (screens.isEmpty) return null;
     Rect area(window_size.Screen s) {
       final f = s.visibleFrame, k = s.scaleFactor <= 0 ? 1.0 : s.scaleFactor;
       return Rect.fromLTRB(f.left / k, f.top / k, f.right / k, f.bottom / k);
     }
 
-    final work = screens
-        .map(area)
-        .firstWhere((a) => a.contains(centre), orElse: () => area(screens.first));
-    var left = r.left, top = r.top;
-    if (r.right > work.right) left = work.right - r.width;
-    if (r.bottom > work.bottom) top = work.bottom - r.height;
-    left = math.max(left, work.left);
-    top = math.max(top, work.top);
-    return Rect.fromLTWH(left, top, r.width, r.height);
+    final areas = screens.map(area).toList();
+    double overlap(Rect a) {
+      final i = a.intersect(r);
+      return i.width > 0 && i.height > 0 ? i.width * i.height : 0;
+    }
+
+    areas.sort((a, b) {
+      final o = overlap(b).compareTo(overlap(a));
+      if (o != 0) return o;
+      return (a.center - r.center)
+          .distanceSquared
+          .compareTo((b.center - r.center).distanceSquared);
+    });
+    return areas.first;
   } catch (_) {
-    return r;
+    return null;
+  }
+}
+
+/// [r] made to fit the work area of its monitor: never taller or wider than
+/// it, then moved (not resized further) so all of it is on that monitor.
+Future<Rect> pcFitOnScreen(Rect r) async {
+  final work = await _workAreaFor(r);
+  if (work == null || work.isEmpty) return r;
+  final w = math.min(r.width, work.width), h = math.min(r.height, work.height);
+  var left = r.left, top = r.top;
+  if (left + w > work.right) left = work.right - w;
+  if (top + h > work.bottom) top = work.bottom - h;
+  left = math.max(left, work.left);
+  top = math.max(top, work.top);
+  return Rect.fromLTWH(left, top, w, h);
+}
+
+/// Fits the main window to the work area of the monitor it is on (a saved
+/// size or place from another screen setup, or one larger than this screen).
+/// Not while maximised or full screen.
+Future<void> pcFitWindowOnScreen() async {
+  try {
+    if (await windowManager.isMaximized() ||
+        await windowManager.isFullScreen()) {
+      return;
+    }
+    final now = await windowManager.getBounds();
+    final fit = await pcFitOnScreen(now);
+    if (fit != now) {
+      debugPrint('PC Always window: $now fitted to the screen as $fit');
+      await windowManager.setBounds(fit);
+    }
+  } catch (e) {
+    debugPrint('PC Always window fit: $e');
   }
 }
 
@@ -169,4 +214,125 @@ class _PcRoomyState extends State<PcRoomy> {
   @override
   Widget build(BuildContext context) =>
       Opacity(opacity: _ready ? 1 : 0, child: widget.child);
+}
+
+// ---------------------------------------------------------------------------
+// Minimum window sizes, measured from the content (never guessed).
+
+/// What each part shown in the main window needs ("home", "settings"), as a
+/// whole window size in logical pixels.
+final Map<String, Size> _pcMainMinParts = {};
+Size? _pcMainMinApplied;
+
+/// First launch: the window opens at its measured minimum size, centred.
+bool pcOpenAtMinimum = false;
+
+/// [part] needs [need] of the window's content, plus [chrome] the app draws
+/// around it (the tab bar above Settings). The window's own frame is added.
+/// The main window then cannot be dragged smaller than what every part
+/// needs, but never more than the work area of its monitor (the screen wins:
+/// the window is then fitted to the screen). A window that is smaller grows.
+Future<void> pcSetMainMinSize(String part, Size need,
+    {Size chrome = Size.zero}) async {
+  final win = await windowManager.getSize();
+  // The frame: window size minus its content (the Flutter view), both now.
+  final view = WidgetsBinding.instance.platformDispatcher.views.first;
+  final content = view.physicalSize / view.devicePixelRatio;
+  final frameW = math.max(0.0, win.width - content.width);
+  final frameH = math.max(0.0, win.height - content.height);
+  _pcMainMinParts[part] = Size(need.width + chrome.width + frameW,
+      need.height + chrome.height + frameH);
+  await _pcApplyMainMin();
+}
+
+/// [part] is closed (Settings): it no longer holds the minimum up.
+Future<void> pcClearMainMinSize(String part) async {
+  if (_pcMainMinParts.remove(part) != null) await _pcApplyMainMin();
+}
+
+Future<void> _pcApplyMainMin() async {
+  if (_pcMainMinParts.isEmpty) return;
+  var w = 0.0, h = 0.0;
+  for (final s in _pcMainMinParts.values) {
+    w = math.max(w, s.width);
+    h = math.max(h, s.height);
+  }
+  final min = Size(w.ceilToDouble(), h.ceilToDouble());
+  if (_pcMainMinApplied == min && !pcOpenAtMinimum) return;
+  _pcMainMinApplied = min;
+  final frame = await windowManager.getBounds();
+  final work = await _workAreaFor(frame);
+  final fit = work == null
+      ? min
+      : Size(math.min(min.width, work.width), math.min(min.height, work.height));
+  await windowManager.setMinimumSize(fit);
+  if (pcOpenAtMinimum) {
+    pcOpenAtMinimum = false;
+    await windowManager.setSize(fit);
+    await windowManager.center();
+    return;
+  }
+  if (await windowManager.isMaximized() || await windowManager.isFullScreen()) {
+    return;
+  }
+  if (frame.width < fit.width || frame.height < fit.height) {
+    await windowManager.setBounds(await pcFitOnScreen(Rect.fromLTWH(
+        frame.left,
+        frame.top,
+        math.max(frame.width, fit.width),
+        math.max(frame.height, fit.height))));
+  }
+}
+
+const _pcMinSizeChannel = MethodChannel('pc_always/min_size');
+
+/// A session window: its content needs a body of [need] (logical pixels).
+/// Windows stops a drag there; the screen wins over it, as above.
+Future<void> pcSetSubWindowMinSize(Size need) async {
+  if (!Platform.isWindows) return;
+  try {
+    await _pcMinSizeChannel
+        .invokeMethod('set', {'w': need.width, 'h': need.height});
+  } catch (_) {}
+}
+
+/// While shown, the main window cannot be dragged smaller than [child] laid
+/// out at its own size, plus [extra] (padding, the title bar). For a screen
+/// laid over the home screen (choose a PC PIN, unlock the stick) whose content
+/// would otherwise be cut off or have to scroll. Released when it closes.
+class PcMinWhileShown extends StatefulWidget {
+  const PcMinWhileShown(
+      {Key? key, required this.part, required this.extra, required this.child})
+      : super(key: key);
+  final String part;
+  final Size extra;
+  final Widget child;
+
+  @override
+  State<PcMinWhileShown> createState() => _PcMinWhileShownState();
+}
+
+class _PcMinWhileShownState extends State<PcMinWhileShown> {
+  Size? _sent;
+
+  @override
+  void dispose() {
+    pcClearMainMinSize(widget.part);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ro = context.findRenderObject();
+      if (ro is! RenderBox || !ro.hasSize || ro.size == _sent) return;
+      _sent = ro.size;
+      pcSetMainMinSize(
+          widget.part,
+          Size(ro.size.width + widget.extra.width,
+              ro.size.height + widget.extra.height));
+    });
+    return widget.child;
+  }
 }

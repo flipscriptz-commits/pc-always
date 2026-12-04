@@ -1,7 +1,9 @@
 // PC Always: a way out of full screen that is always there. While a remote
 // session is full screen (by the app's own flag or the window's real state),
 // a small "Exit full screen" button is always shown at the top centre; one
-// click leaves full screen. Hovering it also offers "Disconnect". It does not
+// click leaves full screen. Hovering it also offers "Disconnect". In every
+// session window, full screen detected or not, pointing at the top edge
+// drops the same bar down. It does not
 // rely on the session toolbar (which can be hidden) or on hovering.
 // Ctrl+Alt+Shift+Enter also leaves full screen: it is caught on this PC even
 // while the keyboard is captured, and even with shortcuts off or in
@@ -353,9 +355,22 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
     return Obx(() {
       // Read the flag here so Obx rebuilds when it changes.
       final flag = stateGlobal.fullscreen.isTrue;
-      if (!(flag || _native || _covers)) {
-        _hover = false;
-        return const SizedBox.shrink();
+      final fs = flag || _native || _covers;
+      if (!fs && !_hover) {
+        // Every session window, full screen detected or not: a thin strip
+        // along the top edge. Pointing at it drops the bar down (Exit full
+        // screen, Disconnect). Clicks still go through to the remote PC.
+        return Align(
+          alignment: Alignment.topCenter,
+          child: MouseRegion(
+            opaque: false,
+            onEnter: (_) => _setHover(true),
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              child: const SizedBox(height: 4, width: double.infinity),
+            ),
+          ),
+        );
       }
       final extras = _pill(Row(
         mainAxisSize: MainAxisSize.min,
@@ -386,36 +401,42 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
         // Never takes keyboard focus: every key (Esc included) keeps going
         // to the remote PC.
         child: ExcludeFocus(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                placeholder(),
-                const SizedBox(width: 4),
-                // Hovering the exit button or Disconnect keeps Disconnect up.
-                MouseRegion(
-                  onEnter: (_) => _setHover(true),
-                  onExit: (_) => _setHover(false),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _pill(Tooltip(
-                        message: kPcFullscreenKeys,
-                        child: _button(
-                            Icons.fullscreen_exit_rounded, 'Exit full screen',
-                            () {
-                          _hover = false;
-                          pcExitFullscreen('button');
-                        }),
-                      )),
-                      const SizedBox(width: 4),
-                      // Disconnect to the right of the exit button.
-                      _hover ? extras : placeholder(),
-                    ],
+          // From the very top edge down: leaving it hides the bar again
+          // when the window was not detected as full screen.
+          child: MouseRegion(
+            onEnter: (_) => _setHover(true),
+            onExit: (_) => _setHover(false),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  placeholder(),
+                  const SizedBox(width: 4),
+                  // Hovering the exit button or Disconnect keeps Disconnect up.
+                  MouseRegion(
+                    onEnter: (_) => _setHover(true),
+                    onExit: (_) => _setHover(false),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _pill(Tooltip(
+                          message: kPcFullscreenKeys,
+                          child: _button(
+                              Icons.fullscreen_exit_rounded, 'Exit full screen',
+                              () {
+                            _hover = false;
+                            pcExitFullscreen('button');
+                          }),
+                        )),
+                        const SizedBox(width: 4),
+                        // Disconnect to the right of the exit button.
+                        _hover ? extras : placeholder(),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -11,10 +11,8 @@
 // once, closing any session it has open. Changing the PC PIN removes them all.
 //
 // Each entry also records what the device is: a USB stick or an installed
-// copy. In stick-only mode (on by default) only paired sticks get in. Entries
-// paired before this was recorded have no kind, and what such a device claims
-// is never trusted: under stick-only it stays refused until it is paired
-// again through setup or recovery.
+// copy. Entries paired before this was recorded have no kind, and what such a
+// device claims is never trusted.
 
 use hbb_common::{
     config::Config,
@@ -34,10 +32,6 @@ pub const KIND_STICK: &str = "stick";
 pub const KIND_COMPUTER: &str = "computer";
 /// Paired with the PC PIN: the device's own claim is not trusted.
 pub const KIND_UNVERIFIED: &str = "";
-/// Login error under stick-only mode for anything but a paired stick.
-pub const ERR_STICK_ONLY: &str = "PCA_STICK_ONLY";
-/// Config option: "N" turns stick-only mode off; anything else leaves it on.
-pub const OPTION_STICK_ONLY: &str = "pca-stick-only";
 /// Login error for a key that is not (or no longer) paired.
 pub const ERR_PAIR_INVALID: &str = "PCA_PAIR_INVALID";
 const MAX_NAME: usize = 64;
@@ -57,41 +51,6 @@ pub struct Paired {
     /// KIND_STICK or KIND_COMPUTER; empty for entries from before it was kept.
     #[serde(default)]
     pub kind: String,
-}
-
-/// Stick-only mode: only paired USB sticks may connect. On by default, but
-/// only once the home PC has a recovery code: a PC set up before Phase 3, or
-/// installed from the MSI without a stick, keeps it off until "Finish setup",
-/// so nobody is locked out.
-pub fn stick_only() -> bool {
-    stick_only_state(
-        &Config::get_option(OPTION_STICK_ONLY),
-        super::recovery::has_code(),
-    ) == STATE_ON
-}
-
-pub const STATE_ON: &str = "on";
-pub const STATE_OFF: &str = "off";
-/// No recovery code yet: "Finish setup to turn on Stick-only mode".
-pub const STATE_NEEDS_SETUP: &str = "needs-setup";
-
-/// Stick-only mode from its option and whether a recovery code exists.
-pub fn stick_only_state(option: &str, has_recovery_code: bool) -> &'static str {
-    if !has_recovery_code {
-        STATE_NEEDS_SETUP
-    } else if option == "N" {
-        STATE_OFF
-    } else {
-        STATE_ON
-    }
-}
-
-/// The current state, for the home PC's settings.
-pub fn current_stick_only_state() -> &'static str {
-    stick_only_state(
-        &Config::get_option(OPTION_STICK_ONLY),
-        super::recovery::has_code(),
-    )
 }
 
 /// A device kind as reported by a device; anything unknown is a computer.
@@ -336,23 +295,11 @@ mod tests {
 
     #[test]
     fn old_entries_have_no_kind() {
-        // Paired before Phase 3: no kind, so stick-only mode refuses it until
-        // it is paired again through setup or recovery.
+        // Paired before Phase 3: no kind.
         let p: Paired = serde_json::from_str(
             r#"{"id":"a","name":"b","key_hash":"","device_fp":"","paired_at":1,"last_used":1}"#,
         )
         .unwrap();
         assert!(p.kind.is_empty());
-    }
-
-    #[test]
-    fn stick_only_needs_a_recovery_code() {
-        // Upgraded or MSI-installed PC with no recovery code: never locked out.
-        assert_eq!(stick_only_state("", false), STATE_NEEDS_SETUP);
-        assert_eq!(stick_only_state("N", false), STATE_NEEDS_SETUP);
-        // After setup or "Finish setup": on by default, off only if chosen.
-        assert_eq!(stick_only_state("", true), STATE_ON);
-        assert_eq!(stick_only_state("Y", true), STATE_ON);
-        assert_eq!(stick_only_state("N", true), STATE_OFF);
     }
 }

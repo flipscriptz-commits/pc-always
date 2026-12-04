@@ -200,24 +200,11 @@ class ConnectionPage extends StatefulWidget {
       this.belowConnect,
       this.showPeers,
       this.peersTopInset = 0,
-      this.compact = false,
-      this.bar = false,
-      this.barLeftInset = 0,
       this.onHelp})
       : super(key: key);
 
   /// The "?" in the code field opens Help.
   final VoidCallback? onHelp;
-
-  /// Compact and short: code field and Connect side by side in one row.
-  final bool bar;
-
-  /// Bar layout: the field row starts at least this far from the left (room
-  /// for the key art).
-  final double barLeftInset;
-
-  /// PC Always layout in a small window: only the code field and Connect.
-  final bool compact;
 
   /// When set, the PC Always home layout is used and this widget (help cards)
   /// is shown near the bottom. When null, the original layout is used.
@@ -558,10 +545,10 @@ class _ConnectionPageState extends State<ConnectionPage>
                           style: pc
                               ? TextStyle(
                                   fontFamily: kPcCodeFont,
-                                  fontSize: widget.compact ? 24 : 30,
+                                  fontSize: 30,
                                   fontWeight: FontWeight.w600,
                                   letterSpacing:
-                                      (widget.compact ? 24 : 30) * .14,
+                                      30 * .14,
                                   color: PcColors.strong,
                                 )
                               : const TextStyle(
@@ -583,8 +570,8 @@ class _ConnectionPageState extends State<ConnectionPage>
                                   // "Enter PC code" is drawn by _buildPcCodeField.
                                   contentPadding: EdgeInsets.symmetric(
                                       // Room for a 10-digit code within the 360px column.
-                                      horizontal: widget.compact ? 8 : 34,
-                                      vertical: widget.compact ? 9 : 12))
+                                      horizontal: 34,
+                                      vertical: 12))
                               : InputDecoration(
                                   filled: false,
                                   counterText: '',
@@ -777,9 +764,7 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   Widget _buildPcAlwaysLayout(BuildContext context, bool isOutgoingOnly) {
     // Code field + Connect, centred; help cards (install, update, permissions) near the bottom.
-    final home = widget.compact
-        ? _buildPcCompactHome(context, isOutgoingOnly)
-        : Stack(
+    final home = Stack(
       children: [
         // Field and Connect centred in the window (the home screen has no
         // title bar, so its body is the whole window).
@@ -787,6 +772,7 @@ class _ConnectionPageState extends State<ConnectionPage>
           child: SizedBox(
             width: 360,
             child: Column(
+              key: pcHomeColumnKey,
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -807,7 +793,8 @@ class _ConnectionPageState extends State<ConnectionPage>
           right: 0,
           top: 8,
           child: Center(
-            child: SizedBox(width: 420, child: widget.belowConnect!),
+            child: SizedBox(
+                key: pcHomeCardsKey, width: 420, child: widget.belowConnect!),
           ),
         ),
         // Keeps the service status polling running; the visible status is drawn by the home page.
@@ -845,85 +832,6 @@ class _ConnectionPageState extends State<ConnectionPage>
         ));
   }
 
-  /// Small window: code field and Connect centred above the bottom bar.
-  Widget _buildPcCompactHome(BuildContext context, bool isOutgoingOnly) {
-    if (widget.bar) {
-      return Stack(
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-                widget.barLeftInset > 20 ? widget.barLeftInset : 20,
-                0,
-                20,
-                kPcCompactBottomBar),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    // "(remote computer)" under the field only when the bar
-                    // window is tall and wide enough for it.
-                    Expanded(
-                      child: LayoutBuilder(builder: (context, c) {
-                        final roomy = c.maxWidth >= 170 &&
-                            MediaQuery.of(context).size.height -
-                                    kPcCompactBottomBar >=
-                                112;
-                        return roomy
-                            ? Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  // Balances the hint, so the field stays
-                                  // level with Connect.
-                                  const SizedBox(height: _kPcRemoteHintHeight),
-                                  _buildPcCodeField(context, hint: true),
-                                ],
-                              )
-                            : _buildPcCodeField(context);
-                      }),
-                    ),
-                    const SizedBox(width: 16),
-                    PcConnectButton(onPressed: () => onConnect(), compact: true),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (!isOutgoingOnly) Offstage(child: OnlineStatusWidget()),
-        ],
-      );
-    }
-    return Stack(
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: kPcCompactBottomBar),
-          child: Center(
-            child: SizedBox(
-              width: 290,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Same height as this PC's code below, so the field and
-                  // Connect stay centred.
-                  const SizedBox(height: 8 + PcOwnCode.height),
-                  _buildPcCodeField(context, hint: true),
-                  const SizedBox(height: 12),
-                  PcConnectButton(onPressed: () => onConnect(), compact: true),
-                  const SizedBox(height: 8),
-                  const PcOwnCode(),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (!isOutgoingOnly) Offstage(child: OnlineStatusWidget()),
-      ],
-    );
-  }
-
   /// "(remote computer)" right under the code digits, above the line: the
   /// code to type is the other PC's.
   Widget _buildPcRemoteHint() {
@@ -937,7 +845,7 @@ class _ConnectionPageState extends State<ConnectionPage>
             softWrap: false,
             style: TextStyle(
                 fontFamily: kPcUiFont,
-                fontSize: widget.compact ? 12.5 : 14,
+                fontSize: 14,
                 fontWeight: FontWeight.w500,
                 color: PcColors.soft)),
       ),
@@ -991,14 +899,14 @@ class _ConnectionPageState extends State<ConnectionPage>
           // the lower part of the box did nothing.
           IgnorePointer(
             child: Transform.translate(
-                offset: Offset(0, widget.compact ? -6 : -9),
+                offset: Offset(0, -9),
                 child: _buildPcRemoteHint()),
           )
         else
           const SizedBox(height: 2),
         Obx(() => PcTaperedLine(
               focused: _idInputFocused.value,
-              shimmer: !widget.compact,
+              shimmer: true,
             )),
       ],
     );
@@ -1007,7 +915,6 @@ class _ConnectionPageState extends State<ConnectionPage>
   /// The field's own icons: a link icon on the left and a "?" on the right
   /// that opens Help; "Enter PC code" centred while the field is empty.
   Widget _buildPcFieldOverlay() {
-    final compact = widget.compact;
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: _idEditingController,
       builder: (context, value, _) => Obx(() {
@@ -1016,7 +923,7 @@ class _ConnectionPageState extends State<ConnectionPage>
           if (value.text.isEmpty)
             // Kept between the two icons; shrinks in a narrow field.
             Padding(
-              padding: EdgeInsets.symmetric(horizontal: compact ? 26 : 30),
+              padding: EdgeInsets.symmetric(horizontal: 30),
               child: Center(
                 child: IgnorePointer(
                   child: FittedBox(
@@ -1024,9 +931,9 @@ class _ConnectionPageState extends State<ConnectionPage>
                     child: Text('Enter PC code',
                         style: TextStyle(
                           fontFamily: kPcCodeFont,
-                          fontSize: compact ? 16 : 20,
+                          fontSize: 20,
                           fontWeight: FontWeight.w600,
-                          letterSpacing: (compact ? 16 : 20) * .02,
+                          letterSpacing: 20 * .02,
                           color: focused ? PcColors.grey : PcColors.soft,
                         )),
                   ),
@@ -1040,7 +947,7 @@ class _ConnectionPageState extends State<ConnectionPage>
             child: IgnorePointer(
               child: Center(
                 child: Icon(Icons.link_rounded,
-                    size: compact ? 18 : 21,
+                    size: 21,
                     color: PcColors.accent.withOpacity(focused ? 1 : .8)),
               ),
             ),
@@ -1070,7 +977,7 @@ class _ConnectionPageState extends State<ConnectionPage>
           child: Center(
             child: PcHoverIcon(
                 icon: Icons.help_outline_rounded,
-                size: widget.compact ? 18 : 20,
+                size: 20,
                 color: PcColors.soft),
           ),
         ),
@@ -1083,10 +990,16 @@ class _ConnectionPageState extends State<ConnectionPage>
 const double _kPcRemoteHintHeight = 20;
 
 /// Hover help on "Enter PC code".
-const kPcCodeHelp = 'Where to find the PC code:\n'
-    '•  On that PC, PC Always shows it as "Your code" under Connect.\n'
-    '   The person there can read it out, or copy it and send it to you.\n'
-    '•  Or there: gear menu > "Share this PC" (when Stick-only mode is off).\n'
-    '•  Your home PC: its code is the start of your recovery code.\n'
-    '•  Saved PCs: click one under Favorites, no code needed.\n'
-    'PC Always must be installed on that PC (a USB stick has no code).';
+const kPcCodeHelp = 'Where do I find the PC code?\n'
+    'On the PC you want to reach, PC Always shows it as "Your code" under '
+    'Connect. The person there can read it out, or copy it and send it to '
+    'you.\n\n'
+    'Is there another way to get it?\n'
+    'Yes. On that PC: gear menu > "This PC\'s code" (at the top).\n\n'
+    "What's my home PC's code?\n"
+    "It's the start of your recovery code.\n\n"
+    'Do I have to type a code every time?\n'
+    'No. PCs saved under Favorites connect with one click.\n\n'
+    "Why doesn't my USB stick have a code?\n"
+    'A stick only connects out. PC Always must be installed on the PC you '
+    'want to reach.';

@@ -121,17 +121,17 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
               onToggle: () => setState(() =>
                   _shown.contains(c) ? _shown.remove(c) : _shown.add(c)),
               InputDecoration(
-            counterText: '',
-            filled: true,
-            fillColor: PcColors.input,
-            contentPadding: const EdgeInsets.symmetric(vertical: 16),
-            enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: PcColors.edge)),
-            focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(color: PcColors.accent)),
-          )),
+                counterText: '',
+                filled: true,
+                fillColor: PcColors.input,
+                contentPadding: const EdgeInsets.symmetric(vertical: 16),
+                enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: PcColors.edge)),
+                focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: PcColors.accent)),
+              )),
         ),
       ],
     );
@@ -139,83 +139,94 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
 
   @override
   Widget build(BuildContext context) {
-    return pcScrollNoBar(context, Container(
-      color: PcColors.bg,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Icon(Icons.lock_outline_rounded,
-                    size: 30, color: PcColors.accent),
-                const SizedBox(height: 10),
-                Text('Choose a PC PIN',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        fontFamily: kPcUiFont,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: PcColors.strong)),
-                const SizedBox(height: 6),
-                Text(
-                    'Anyone connecting to this PC will need this 6-digit PC PIN. '
-                    'You type it once on each PC or USB stick you connect from.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        fontFamily: kPcUiFont,
-                        fontSize: 13,
-                        height: 1.45,
-                        color: PcColors.soft)),
-                const SizedBox(height: 20),
-                _field(_pin, 'PC PIN'),
-                const SizedBox(height: 12),
-                _field(_pin2, 'Type it again', last: true),
-                SizedBox(
-                  height: 34,
-                  child: Center(
-                    child: Text(_error,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            fontFamily: kPcUiFont,
-                            fontSize: 12.5,
-                            color: kColorWarn)),
+    return pcScrollNoBar(
+        context,
+        Container(
+          color: PcColors.bg,
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              // The window keeps room for all of it while it shows, under the
+              // title bar.
+              child: PcMinWhileShown(
+                part: 'pin',
+                extra: const Size(40, 40 + 2 * kPcCaptionHeight),
+                child: SizedBox(
+                  width: 360,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Icon(Icons.lock_outline_rounded,
+                          size: 30, color: PcColors.accent),
+                      const SizedBox(height: 10),
+                      Text('Choose a PC PIN',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontFamily: kPcUiFont,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: PcColors.strong)),
+                      const SizedBox(height: 6),
+                      Text(
+                          'Anyone connecting to this PC will need this 6-digit PC PIN. '
+                          'You type it once on each PC or USB stick you connect from.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontFamily: kPcUiFont,
+                              fontSize: 13,
+                              height: 1.45,
+                              color: PcColors.soft)),
+                      const SizedBox(height: 20),
+                      _field(_pin, 'PC PIN'),
+                      const SizedBox(height: 12),
+                      _field(_pin2, 'Type it again', last: true),
+                      SizedBox(
+                        height: 34,
+                        child: Center(
+                          child: Text(_error,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontFamily: kPcUiFont,
+                                  fontSize: 12.5,
+                                  color: kColorWarn)),
+                        ),
+                      ),
+                      SizedBox(
+                        height: 46,
+                        child: ElevatedButton(
+                          onPressed: _saving ? null : _save,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: PcColors.accent,
+                            foregroundColor: PcColors.ink,
+                            disabledBackgroundColor:
+                                PcColors.accent.withOpacity(.5),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                            textStyle: const TextStyle(
+                                fontFamily: kPcUiFont,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800),
+                          ),
+                          child: Text(_saving ? 'Saving…' : 'Save PC PIN'),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextButton(
+                        onPressed: _saving ? null : widget.onLater,
+                        style: TextButton.styleFrom(
+                            foregroundColor: PcColors.muted),
+                        child: const Text('Not now',
+                            style: TextStyle(
+                                fontFamily: kPcUiFont, fontSize: 12.5)),
+                      ),
+                    ],
                   ),
                 ),
-                SizedBox(
-                  height: 46,
-                  child: ElevatedButton(
-                    onPressed: _saving ? null : _save,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: PcColors.accent,
-                      foregroundColor: PcColors.ink,
-                      disabledBackgroundColor: PcColors.accent.withOpacity(.5),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      textStyle: const TextStyle(
-                          fontFamily: kPcUiFont,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800),
-                    ),
-                    child: Text(_saving ? 'Saving…' : 'Save PC PIN'),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                TextButton(
-                  onPressed: _saving ? null : widget.onLater,
-                  style: TextButton.styleFrom(foregroundColor: PcColors.muted),
-                  child: const Text('Not now',
-                      style: TextStyle(fontFamily: kPcUiFont, fontSize: 12.5)),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
-    ));
+        ));
   }
 }

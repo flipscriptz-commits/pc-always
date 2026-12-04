@@ -146,24 +146,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         : const SizedBox.shrink());
   }
 
-  /// Right-hand menu panel. In the full layout it stays clear of "This PC's
-  /// code" (centred, about 310px wide); in compact mode it stops above the
-  /// bottom bar.
-  Widget buildPcSideMenu(BuildContext context, BoxConstraints c,
-      {required bool compact}) {
-    final double width;
-    if (compact) {
-      width = c.maxWidth - 24 < 260 ? c.maxWidth - 24 : 260;
-    } else {
-      final room = c.maxWidth / 2 - 155 - 12;
-      width = room < 260 ? (room < 150 ? 150 : room) : 260;
-    }
+  /// Right-hand menu panel. It stays clear of "This PC's code" (centred,
+  /// about 310px wide).
+  Widget buildPcSideMenu(BuildContext context, BoxConstraints c) {
+    final room = c.maxWidth / 2 - 155 - 12;
+    final double width = room < 260 ? (room < 150 ? 150 : room) : 260;
     return Positioned.fill(
       child: Obx(() => PcSideMenu(
             open: _showMenu.value,
             onClose: () => _showMenu.value = false,
             width: width,
-            bottomInset: compact ? kPcCompactBottomBar : 0,
             onSettings: DesktopTabPage.onAddSetting,
             onRecent: () => _showPeers.value = true,
             onPaired: pcHasPairedDevices()
@@ -177,17 +169,68 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             onAbout: () => showPcAboutDialog(context),
             onSetupHome: pcIsPortable() ? () => showPcHomeSetup(context) : null,
             onRecover: pcIsPortable() ? () => showPcRecover(context) : null,
-            onStickOnly: pcHasPairedDevices()
-                ? () => showPcStickOnly(context)
-                : null,
             onHelp: () => _showHelp.value = true,
             onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
           )),
     );
   }
 
-  /// Same field state (typed code, focus) in the full and compact layouts.
+  /// Same field state (typed code, focus) across rebuilds.
   final GlobalKey _pcConnectionKey = GlobalKey();
+
+  /// Favorites column and the longest status line, measured for the window's
+  /// minimum size.
+  final GlobalKey _pcFavoritesKey = GlobalKey();
+  final GlobalKey _pcLongestStatusKey = GlobalKey();
+
+  /// After each layout: the smallest window where everything keeps its place,
+  /// from the sizes the widgets were really laid out at.
+  void _pcMeasureMinSize() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Size? sizeOf(GlobalKey k) {
+        final ro = k.currentContext?.findRenderObject();
+        return ro is RenderBox && ro.hasSize ? ro.size : null;
+      }
+
+      final column = sizeOf(pcHomeColumnKey);
+      final status = sizeOf(_pcLongestStatusKey);
+      if (column == null || status == null) return;
+      final fav = sizeOf(_pcFavoritesKey);
+      pcSetMainMinSize(
+          'home',
+          pcHomeMinBody(
+            column: column,
+            // Only a real prompt card counts (not an empty or loading slot).
+            cards: _pcHasNoticeCard()
+                ? sizeOf(pcHomeCardsKey) ?? Size.zero
+                : Size.zero,
+            // Hidden only while the gear panel or Recent & saved PCs covers
+            // it: keep the last size then.
+            favorites: fav ?? _pcLastFavorites,
+            status: status,
+          ));
+      if (fav != null) _pcLastFavorites = fav;
+    });
+  }
+
+  Size _pcLastFavorites = const Size(kPcFavoritesWidth, 0);
+
+  /// Whether a prompt card (install, update, permissions) is showing.
+  bool _pcHasNoticeCard() {
+    var found = false;
+    void visit(Element e) {
+      if (found) return;
+      if (e.widget is PcNoticeCard) {
+        found = true;
+        return;
+      }
+      e.visitChildElements(visit);
+    }
+
+    final ctx = pcHomeCardsKey.currentContext;
+    if (ctx is Element) ctx.visitChildElements(visit);
+    return found;
+  }
 
   /// PC Always home: logo + slogan and settings gear on top, code field and
   /// Connect centred, status in the bottom-left corner, a very subtle glow behind.
@@ -195,9 +238,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return Container(
       color: PcColors.bg,
       child: LayoutBuilder(
-        builder: (context, outer) => pcIsCompact(outer)
-            ? buildPcCompactHome(context, outer)
-            : buildPcFullHome(context, outer),
+        builder: (context, outer) => buildPcFullHome(context, outer),
       ),
     );
   }
@@ -207,6 +248,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget buildPcFullHome(BuildContext context, BoxConstraints outer) {
     final scale = PcScaledLayout.scaleFor(outer.biggest);
     final constraints = BoxConstraints.tight(outer.biggest / scale);
+    _pcMeasureMinSize();
     return PcScaledLayout(
       scale: scale,
       child: Stack(
@@ -234,8 +276,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           Obx(() => _showPeers.value
               ? const SizedBox.shrink()
               : const Positioned.fill(
-                  child: PcKeyArt(
-                      columnWidth: 420, top: kPcCaptionHeight + 4, bottom: 78))),
+                  child: PcKeyArt(top: kPcArtTop, bottom: kPcArtBottom))),
           // A faint beam from under the title bar down to the code field.
           Positioned(
               left: 0,
@@ -265,12 +306,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           Positioned(left: 0, right: 0, top: 0, child: buildPcHeader(context)),
           Obx(() => _showPeers.value
               ? const SizedBox.shrink()
-              : const Positioned(left: 18, bottom: 16, child: PcStatusCorner())),
-          // "★ Favorites": a narrow column on the right, starting just under
-          // the gear (never over it); the gear panel covers it while open.
-          // Hidden when the window is too narrow next to the code field.
-          buildPcFavorites(constraints, column: 360, bottom: 12),
-          buildPcSideMenu(context, constraints, compact: false),
+              : const Positioned(
+                  left: kPcStatusLeft,
+                  bottom: kPcStatusBottom,
+                  child: PcStatusCorner())),
+          // Never shown: the longest status line, measured for the minimum
+          // window size.
+          Positioned(
+            left: 0,
+            top: 0,
+            child: Offstage(
+                child: PcStatusCorner(key: _pcLongestStatusKey, longest: true)),
+          ),
+          // "★ Favorites": a column on the right, starting just under the
+          // gear (never over it); the gear panel covers it while open.
+          buildPcFavorites(),
+          buildPcSideMenu(context, constraints),
           buildPcHelpView(),
           buildPcPinSetup(),
           buildPcStickGate(),
@@ -279,24 +330,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
-  /// "★ Favorites" anchored top-right just under the title bar, in the full
-  /// and compact layouts alike. Its width follows the room beside the centred
-  /// code column ([column] wide); hidden when there is too little.
-  Widget buildPcFavorites(BoxConstraints constraints,
-      {required double column, required double bottom}) {
-    return Obx(() {
-      final w = pcFavoritesWidth(constraints.maxWidth, column: column);
-      return _showPeers.value || _showMenu.value || w == 0
-          ? const SizedBox.shrink()
-          : Positioned(
-              right: 14,
-              top: kPcCaptionHeight + 10,
-              bottom: bottom,
-              child: Align(
-                  alignment: Alignment.topRight,
-                  child: SingleChildScrollView(
-                      child: PcFavoritesColumn(width: w))));
-    });
+  /// "★ Favorites" anchored top-right just under the title bar, always at
+  /// its full width; the window's minimum size leaves room for all of it.
+  Widget buildPcFavorites() {
+    return Obx(() => _showPeers.value || _showMenu.value
+        ? const SizedBox.shrink()
+        : Positioned(
+            right: kPcFavoritesRight,
+            top: kPcFavoritesTop,
+            child: PcFavoritesColumn(
+                key: _pcFavoritesKey, width: kPcFavoritesWidth)));
   }
 
   Widget buildPcHelpView() {
@@ -304,113 +347,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         ? Positioned.fill(
             child: PcHelpPage(onBack: () => _showHelp.value = false))
         : const SizedBox.shrink());
-  }
-
-  /// Small window: no logo; code field and Connect centred; this PC's code,
-  /// a status dot and a small gear along the bottom.
-  Widget buildPcCompactHome(BuildContext context, BoxConstraints constraints) {
-    final bar = pcIsBar(constraints);
-    final artBottom = kPcCompactBottomBar + 4;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const Positioned.fill(child: PcNetworkBackground()),
-        const Positioned.fill(child: PcWindowDragArea()),
-        const Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: kPcCaptionHeight,
-            child: PcTitleBarDoubleClick()),
-        const Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: kPcCaptionHeight,
-            child: PcTitleBarBackground()),
-        if (!bar)
-          Positioned(
-              left: 0,
-              right: 0,
-              top: kPcCaptionHeight,
-              height: math.max(0,
-                  (constraints.maxHeight - kPcCompactBottomBar) / 2 - 50 - kPcCaptionHeight),
-              child: const PcLightBeam()),
-        // The key art, scaled to the window: left of the code field, or in
-        // the bar window left of the field row (which makes room for it).
-        // Kept above the bottom bar and the tiles.
-        Obx(() => _showPeers.value
-            ? const SizedBox.shrink()
-            : Positioned.fill(
-                child: PcKeyArt(
-                    columnWidth: bar ? null : 290,
-                    top: kPcCaptionHeight + 4,
-                    bottom: artBottom,
-                    opacity: 1))),
-        Positioned.fill(
-          child: ConnectionPage(
-            key: _pcConnectionKey,
-            belowConnect: const SizedBox.shrink(),
-            showPeers: _showPeers,
-            peersTopInset: kPcCaptionHeight + 2,
-            compact: true,
-            bar: bar,
-            barLeftInset: bar
-                ? PcKeyArt.barInset(constraints.biggest,
-                    top: kPcCaptionHeight + 4, bottom: artBottom)
-                : 0,
-            onHelp: () => _showHelp.value = true,
-          ),
-        ),
-        // Favorites in the same place as in the full layout (top-right,
-        // under the title bar), so they never jump when the window is resized;
-        // hidden when there is no room beside the code field.
-        if (!bar)
-          buildPcFavorites(constraints,
-              column: 290, bottom: kPcCompactBottomBar + 6),
-        Obx(() => _showPeers.value
-            ? const SizedBox.shrink()
-            : Positioned(
-                left: 16,
-                right: 10,
-                bottom: 6,
-                height: kPcCompactBottomBar - 6,
-                // The gear keeps its place at the right edge at every size:
-                // a long status (red reason, "Start service", "Not
-                // encrypted") shrinks instead of pushing it out of the window.
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: const PcStatusCorner(small: true),
-                      ),
-                    ),
-                    if (pcIsBar(constraints))
-                      const Expanded(child: Center(child: PcOwnCode()))
-                    else
-                      const Spacer(),
-                    const SizedBox(width: 6),
-                    if (!bind.isDisableSettings())
-                      Obx(() => PcGearButton(
-                            small: true,
-                            onSettings: DesktopTabPage.onAddSetting,
-                            onRecent: () => _showPeers.value = true,
-                            onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
-                            onHelp: () => _showHelp.value = true,
-                            onOpen: () => _showMenu.value = !_showMenu.value,
-                            open: _showMenu.value,
-                          )),
-                  ],
-                ),
-              )),
-        buildPcSideMenu(context, constraints, compact: true),
-        buildPcHelpView(),
-        buildPcPinSetup(),
-        buildPcStickGate(),
-      ],
-    );
   }
 
   Widget buildPcHeader(BuildContext context) {
@@ -450,27 +386,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // PC Always: a home PC with no recovery code yet (set up before
-          // Phase 3, or installed from the MSI) has Stick-only mode off.
-          ValueListenableBuilder<String>(
-            valueListenable: pcStickOnlyState,
-            builder: (context, state, _) => state == 'needs-setup' &&
-                    pcHasPairedDevices()
-                ? Center(
-                    child: TextButton.icon(
-                      onPressed: () => showPcStickOnly(context),
-                      icon: Icon(Icons.verified_user_outlined,
-                          size: 16, color: PcColors.accent),
-                      label: Text(kPcFinishSetupNote,
-                          style: TextStyle(
-                              fontFamily: kPcUiFont,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: PcColors.accent)),
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
           buildPresetPasswordWarning(),
           FutureBuilder<Widget>(
             future: Future.value(
@@ -1181,7 +1096,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
       if (_pinCheckTick++ % 3 == 0) {
         _checkPcPin();
-        if (pcHasPairedDevices()) pcRefreshStickOnly();
       }
       await gFFI.serverModel.fetchID();
       final error = await bind.mainGetError();

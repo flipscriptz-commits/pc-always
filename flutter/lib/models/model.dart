@@ -950,8 +950,6 @@ class FfiModel with ChangeNotifier {
       pcRecoveryCodePrompt(sessionId, dialogManager, text ?? '');
     } else if (type == 'pca-recovery-failed') {
       pcRecoveryFailedPrompt(sessionId, dialogManager, text ?? '');
-    } else if (type == 'pca-stick-only') {
-      pcStickOnlyPrompt(sessionId, dialogManager);
     } else if (type == 'pca-pin-locked') {
       pcPinLockedPrompt(sessionId, dialogManager,
           text: text ?? '',

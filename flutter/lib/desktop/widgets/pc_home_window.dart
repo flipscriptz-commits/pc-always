@@ -3,12 +3,15 @@
 //
 // When the first session window (remote desktop, file transfer and so on)
 // opens, the home window is minimised. When the last one closes, the home
-// window is restored and brought to the front, also if it was closed (hidden)
-// meanwhile: the app no longer quits just because a session ended.
+// window comes back where it was without being activated (no focus change,
+// nothing moved or reordered), also if it was closed (hidden) meanwhile: the
+// app no longer quits just because a session ended.
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/native/win32.dart'
+    if (dart.library.html) 'package:flutter_hbb/web/win32.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -45,8 +48,13 @@ Future<bool> pcHomeFollowSessions() async {
   _hadSession = false;
   _restoring = true;
   try {
-    if (await windowManager.isMinimized()) await windowManager.restore();
-    await windowOnTop(null);
+    // Back in its own size and place without activating it: no focus
+    // change, no bring to front, other windows not moved or reordered.
+    if (!(isWindows && pcShowMainWindowNoActivate())) {
+      if (await windowManager.isMinimized()) await windowManager.restore();
+      await windowManager.show(inactive: true);
+    }
+    await rustDeskWinManager.registerActiveWindow(kWindowMainId);
   } catch (e) {
     debugPrint('PC Always home window: $e');
   } finally {

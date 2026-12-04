@@ -20,6 +20,9 @@ import 'package:flutter_hbb/desktop/screen/desktop_remote_screen.dart';
 import 'package:flutter_hbb/desktop/screen/desktop_terminal_screen.dart';
 import 'package:flutter_hbb/desktop/widgets/refresh_wrapper.dart';
 import 'package:flutter_hbb/models/state_model.dart';
+import 'package:flutter_hbb/native/win32.dart'
+    if (dart.library.html) 'package:flutter_hbb/web/win32.dart'
+    show pcShowMainWindowMinimizedNoActivate;
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
@@ -153,8 +156,7 @@ void runMainApp(bool startService) async {
   bool? alwaysOnTop;
   if (isDesktop) {
     alwaysOnTop =
-        bind.mainGetBuildinOption(key: "main-window-always-on-top") == 'Y' ||
-            pcAlwaysOnTop();
+        bind.mainGetBuildinOption(key: "main-window-always-on-top") == 'Y';
   }
   // PC Always: no saved window frame yet means this is the first launch.
   final pcFirstLaunch = bind
@@ -168,25 +170,15 @@ void runMainApp(bool startService) async {
     // Restore the location of the main window before window hide or show.
     await restoreWindowPosition(WindowType.Main);
     if (!bind.isIncomingOnly()) {
-      // PC Always: the first launch opens as a small widget-style window,
+      // PC Always: the first launch opens at the window's minimum size,
       // centred; after that the size and position the user chose are restored
-      // (saved on every move and resize). Never smaller than the compact layout.
-      await windowManager.setMinimumSize(kPcMinWindowSize);
-      if (pcFirstLaunch) {
-        await windowManager.setSize(kPcFirstWindowSize);
-        await windowManager.center();
-      } else {
-        // A size saved before the minimum was raised: grow it to the minimum.
-        final s = await windowManager.getSize();
-        if (s.width < kPcMinWindowSize.width ||
-            s.height < kPcMinWindowSize.height) {
-          await windowManager.setSize(Size(
-              s.width < kPcMinWindowSize.width ? kPcMinWindowSize.width : s.width,
-              s.height < kPcMinWindowSize.height
-                  ? kPcMinWindowSize.height
-                  : s.height));
-        }
-      }
+      // (saved on every move and resize). The minimum is measured from the
+      // home screen's content once it is laid out (pcSetMainMinSize); a saved
+      // size smaller than that grows to it then.
+      pcOpenAtMinimum = pcFirstLaunch;
+      // Never larger than the work area of the monitor it opens on, and all
+      // of it on that monitor, whatever the screen setup it was saved on.
+      await pcFitWindowOnScreen();
       // Passcode and PIN screens open full size; the bar comes back after.
       if (await pcOpensOnCodeScreen()) {
         await pcOpenRoomy(centre: pcFirstLaunch);
@@ -344,29 +336,39 @@ bool _isCmReadyToShow = false;
 
 showCmWindow({bool isStartup = false}) async {
   if (isStartup) {
-    // PC Always: not always on top and without taking the keyboard focus,
-    // so it does not get in the way (it goes to the taskbar shortly after).
+    // PC Always: starts in the taskbar, minimised, never shown on screen and
+    // never taking the focus. It comes forward only to ask for approval
+    // (see ServerModel._addTab).
     WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
         size: kConnectionManagerWindowSizeClosedChat, alwaysOnTop: false);
     await windowManager.waitUntilReadyToShow(windowOptions, null);
     bind.mainHideDock();
-    await Future.wait([
-      windowManager.show(inactive: true),
-      windowManager.setOpacity(1)
-    ]);
     // ensure initial window size to be changed
     await windowManager.setSizeAlignment(
         kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
+    await windowManager.setOpacity(1);
+    _pcCmToTaskbar();
     _isCmReadyToShow = true;
   } else if (_isCmReadyToShow) {
     if (await windowManager.getOpacity() != 1) {
-      await windowManager.setOpacity(1);
-      await windowManager.focus();
-      await windowManager.minimize(); //needed
       await windowManager.setSizeAlignment(
           kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
+      await windowManager.setOpacity(1);
+      _pcCmToTaskbar();
+    }
+    // Someone waiting for approval: then (only then) it comes forward.
+    if (gFFI.serverModel.clients
+        .any((c) => !c.authorized && !c.disconnected)) {
       windowOnTop(null);
     }
+  }
+}
+
+/// PC Always: the connection window into the taskbar, minimised, without
+/// showing it or taking the focus.
+void _pcCmToTaskbar() {
+  if (!(isWindows && pcShowMainWindowMinimizedNoActivate())) {
+    windowManager.minimize();
   }
 }
 

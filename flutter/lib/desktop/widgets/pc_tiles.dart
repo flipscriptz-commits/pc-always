@@ -737,21 +737,14 @@ class _PcAddDialogState extends State<_PcAddDialog> {
   }
 }
 // ---------------------------------------------------------------------------
-// Home screen "★ Favorites": a narrow column on the right (about 240px at
-// 900x600) with the saved PCs as compact tiles. The code field stays the main
+// Home screen "★ Favorites": a 240px column on the right, always shown in
+// full (the window's minimum size leaves room for it), with the saved PCs as
+// compact tiles. The code field stays the main
 // element. Colours come from the active skin (accent, background, text).
 
 /// Most tiles the Favorites column shows.
 const kPcMaxFavorites = 5;
 
-/// Width of the Favorites column for a home layout of [width], or 0 when the
-/// window is too narrow for it next to the centred code column ([column]
-/// wide: 360px in the full layout, 290px in the compact one).
-double pcFavoritesWidth(double width, {double column = 360}) {
-  final room = (width - column) / 2 - 28;
-  if (room < 150) return 0;
-  return room > 240 ? 240 : room;
-}
 
 class _PcFav {
   const _PcFav(this.id, this.name, this.lastUsed, this.online,
