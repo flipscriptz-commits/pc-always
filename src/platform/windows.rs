@@ -659,6 +659,37 @@ extern "system" {
     fn BlockInput(v: BOOL) -> BOOL;
 }
 
+/// PC Always: has Windows restart this service when it crashes or exits with an
+/// error (after 5 s, 5 s, then 30 s; the count resets after a day), as the old
+/// `sc failure` install line did. The service sets this itself at every start,
+/// so it holds however it was installed (MSI, EXE or "Start service").
+fn configure_self_recovery() {
+    use windows_service::service::{
+        ServiceAction, ServiceActionType, ServiceFailureActions, ServiceFailureResetPeriod,
+    };
+    let restart = |secs| ServiceAction {
+        action_type: ServiceActionType::Restart,
+        delay: Duration::from_secs(secs),
+    };
+    let result = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .and_then(|manager| {
+            manager.open_service(crate::get_app_name(), ServiceAccess::CHANGE_CONFIG)
+        })
+        .and_then(|service| {
+            service.update_failure_actions(ServiceFailureActions {
+                reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(86400)),
+                reboot_msg: None,
+                command: None,
+                actions: Some(vec![restart(5), restart(5), restart(30)]),
+            })?;
+            service.set_failure_actions_on_non_crash_failures(true)
+        });
+    match result {
+        Ok(()) => log::info!("PC Always: service restarts itself after a crash"),
+        Err(e) => log::warn!("PC Always: could not set the service's restart-on-crash: {e:?}"),
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
     if Config::get_option("stop-service") == "Y" {
@@ -698,6 +729,7 @@ async fn run_service(_arguments: Vec<OsString>) -> ResultType<()> {
 
     // Tell the system that the service is running now
     status_handle.set_service_status(next_status)?;
+    configure_self_recovery();
 
     let mut session_id = unsafe { get_current_session(share_rdp()) };
     log::info!("session id {}", session_id);
@@ -3449,6 +3481,34 @@ pub fn try_lock_tray_single_instance() -> bool {
     }
 }
 
+/// PC Always: stops the service without removing it. It stays registered and
+/// set to start with Windows, so "Start" (or a restart of the PC) brings it
+/// back. Returns `true` on failure or cancellation (UAC).
+pub fn stop_service_keep_registration() -> bool {
+    log::info!("Stopping the service (it stays installed)...");
+    let cmds = format!("chcp 65001\r\nsc stop {}\r\n", crate::get_app_name());
+    if let Err(err) = run_cmds(cmds, false, "stop_service") {
+        log::warn!("Could not stop the service: {err}");
+        return true;
+    }
+    false
+}
+
+/// PC Always: starts the registered service as it is, without recreating it.
+/// Returns `true` on failure or cancellation (UAC).
+pub fn start_registered_service() -> bool {
+    log::info!("Starting the service...");
+    let previous = Config::get_option("stop-service");
+    Config::set_option("stop-service".into(), "".into());
+    let cmds = format!("chcp 65001\r\nsc start {}\r\n", crate::get_app_name());
+    if let Err(err) = run_cmds(cmds, false, "start_service") {
+        Config::set_option("stop-service".into(), previous);
+        log::warn!("Could not start the service: {err}");
+        return true;
+    }
+    false
+}
+
 /// Returns `true` on failure or cancellation so the caller keeps running.
 /// Successful removal exits this process instead of returning.
 pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
@@ -4178,12 +4238,13 @@ fn get_import_config(exe: &str) -> String {
     format!("
 sc stop {app_name}
 sc delete {app_name}
-sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{app_name} Service\"
+sc create {app_name} binpath= \"\\\"{exe}\\\" --import-config \\\"{config_path}\\\"\" start= auto DisplayName= \"{display_name}\"
 sc start {app_name}
 sc stop {app_name}
 sc delete {app_name}
 ",
     app_name = crate::get_app_name(),
+    display_name = crate::common::get_app_display_name(),
 )
 }
 
@@ -4199,12 +4260,13 @@ if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{ap
     } else {
         let exe = escape_nested_cmd_ampersands(exe);
         format!("
-sc create {app_name} binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{app_name} Service\"
+sc create {app_name} binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{display_name}\"
 sc failure {app_name} reset= 86400 actions= restart/5000/restart/5000/restart/30000
 sc failureflag {app_name} 1
 sc start {app_name}
 ",
-    app_name = crate::get_app_name())
+    app_name = crate::get_app_name(),
+    display_name = crate::common::get_app_display_name())
     }
 }
 

@@ -15,6 +15,7 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/shortcut_constants.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_skin.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -190,6 +191,37 @@ Future<void> pcToggleFullscreen() async {
   }
 }
 
+/// A button on the full-screen bar.
+Widget pcFullscreenButton(IconData icon, String label, VoidCallback onTap,
+    {Color? color}) {
+  return TextButton.icon(
+    onPressed: onTap,
+    icon: Icon(icon, size: 16, color: color ?? Colors.white),
+    label: Text(label,
+        style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: color ?? Colors.white)),
+    style: TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      minimumSize: const Size(0, 30),
+    ),
+  );
+}
+
+/// A rounded capsule around [child], in the skin's title-bar colour with a
+/// faint accent edge (it was a fixed blue-grey that matched no skin).
+Widget pcFullscreenPill(Widget child) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: PcSkin.current.bar.withOpacity(.94),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: PcSkin.current.accent.withOpacity(.30)),
+        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 10)],
+      ),
+      child: child,
+    );
+
 class PcFullscreenBar extends StatefulWidget {
   const PcFullscreenBar({Key? key, required this.peerId, required this.ffi})
       : super(key: key);
@@ -311,33 +343,10 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
   }
 
   Widget _button(IconData icon, String label, VoidCallback onTap,
-      {Color? color}) {
-    return TextButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 16, color: color ?? Colors.white),
-      label: Text(label,
-          style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: color ?? Colors.white)),
-      style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        minimumSize: const Size(0, 30),
-      ),
-    );
-  }
+          {Color? color}) =>
+      pcFullscreenButton(icon, label, onTap, color: color);
 
-  /// A dark rounded capsule around [child].
-  Widget _pill(Widget child) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        decoration: BoxDecoration(
-          color: const Color(0xE610151F),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white30),
-          boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 10)],
-        ),
-        child: child,
-      );
+  Widget _pill(Widget child) => pcFullscreenPill(child);
 
   @override
   Widget build(BuildContext context) {

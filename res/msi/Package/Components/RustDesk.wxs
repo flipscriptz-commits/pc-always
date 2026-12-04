@@ -13,8 +13,12 @@
 				     Installer itself. The old CreateStartService custom action ignored its
 				     own failures, so an install could finish with no service at all.
 				     Vital: if the service cannot be installed, the install fails and rolls
-				     back instead. Auto-start: it also starts with Windows. -->
-				<ServiceInstall Id="AppService" Name="$(var.Product)" DisplayName="$(var.Product) Service"
+				     back instead. Auto-start: it also starts with Windows.
+				     Shown as "PC Always" in services.msc; the service name stays
+				     $(var.Product) so existing installs still upgrade. Restart after a
+				     crash (5 s, 5 s, then 30 s) is set by the service itself each time it
+				     starts, the first time right after this install starts it. -->
+				<ServiceInstall Id="AppService" Name="$(var.Product)" DisplayName="PC Always"
 					Description="Lets your PC Always USB stick connect to this PC."
 					Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="--service" Vital="yes" />
 				<ServiceControl Id="AppServiceControl" Name="$(var.Product)"

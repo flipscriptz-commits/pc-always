@@ -216,6 +216,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         children: [
           const Positioned.fill(child: PcNetworkBackground()),
           const Positioned.fill(child: PcWindowDragArea()),
+          Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: kPcCaptionHeight / scale,
+              child: const PcTitleBarDoubleClick()),
           // The title bar's colour; the strip itself is not scaled.
           Positioned(
               left: 0,
@@ -304,6 +310,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       children: [
         const Positioned.fill(child: PcNetworkBackground()),
         const Positioned.fill(child: PcWindowDragArea()),
+        const Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: kPcCaptionHeight,
+            child: PcTitleBarDoubleClick()),
         const Positioned(
             left: 0,
             right: 0,

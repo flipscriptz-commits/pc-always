@@ -356,7 +356,7 @@ class _PcQuickTilesState extends State<PcQuickTiles> {
         _PcTile(
           small: widget.small,
           icon: Icons.add_rounded,
-          title: 'Add a PC (favorites)',
+          title: kPcCreateFavorite,
           subtitle: 'Save a PC here for $kPcOneClick connect',
           onTap: _addPc,
         ),
@@ -644,7 +644,7 @@ class _PcAddDialogState extends State<_PcAddDialog> {
       shape: RoundedRectangleBorder(
           side: BorderSide(color: PcColors.edge),
           borderRadius: BorderRadius.circular(16)),
-      title: Text('Add a PC',
+      title: Text(kPcCreateFavorite,
           style: TextStyle(
               fontFamily: kPcUiFont,
               fontWeight: FontWeight.w800,
@@ -851,25 +851,9 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
       ];
     }
     final fg = pcTextOn(PcColors.bg);
-    // "+ Add a PC" under the last tile (on its own when there are none yet).
-    final add = Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        onPressed: () => pcAddPc(context),
-        icon: Icon(Icons.add_rounded, size: 15, color: PcColors.accent),
-        label: Text('Add a PC',
-            style: TextStyle(
-                fontFamily: kPcUiFont,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: PcColors.accent)),
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          minimumSize: const Size(0, 30),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-      ),
-    );
+    // "Create One-Click Favorite" directly under the last tile, as wide as the
+    // tiles (on its own when there are none yet).
+    final add = _PcAddFavTile(onTap: () => pcAddPc(context));
     if (favs.isEmpty) return SizedBox(width: widget.width, child: add);
     return SizedBox(
       width: widget.width,
@@ -904,9 +888,69 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
                       pcFavoriteMenu(context, at, favs[i].id, favs[i].name),
             ),
           ],
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           add,
         ],
+      ),
+    );
+  }
+}
+
+/// The tile that starts "Create One-Click Favorite": the favourites' size and
+/// shape, with an accent outline, so it reads as part of the column.
+class _PcAddFavTile extends StatefulWidget {
+  const _PcAddFavTile({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  State<_PcAddFavTile> createState() => _PcAddFavTileState();
+}
+
+class _PcAddFavTileState extends State<_PcAddFavTile> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = PcColors.bg;
+    final light = bg.computeLuminance() > .45;
+    final accent = PcColors.accent;
+    final fill = Color.lerp(bg, light ? Colors.black : Colors.white,
+        _hover ? .09 : .02)!;
+    return Tooltip(
+      message: 'Save a PC here for $kPcOneClick connect',
+      waitDuration: const Duration(milliseconds: 600),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                  color: accent.withOpacity(_hover ? .8 : .45), width: 1),
+            ),
+            child: Row(children: [
+              Icon(Icons.add_rounded, size: 16, color: accent),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(kPcCreateFavorite,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: accent)),
+              ),
+            ]),
+          ),
+        ),
       ),
     );
   }
