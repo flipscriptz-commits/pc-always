@@ -754,6 +754,8 @@ class _PcGearButtonState extends State<PcGearButton> {
   bool _open = false;
 
   Future<void> _showMenu(BuildContext context) async {
+    if (widget.onShare != null) await pcRefreshStickOnly();
+    if (!context.mounted) return;
     final box = context.findRenderObject() as RenderBox;
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox;
@@ -796,12 +798,36 @@ class _PcGearButtonState extends State<PcGearButton> {
                 style: TextStyle(
                     fontFamily: kPcUiFont, fontSize: 12, color: PcColors.muted)),
           ),
-          const PopupMenuItem(
-              value: 'share',
-              height: 40,
-              child: _PcMenuRow(
-                  icon: Icons.share_outlined,
-                  label: 'Share this PC with someone you trust')),
+          if (pcStickOnlyOn.value)
+            PopupMenuItem(
+                enabled: false,
+                height: 52,
+                child: Opacity(
+                  opacity: .55,
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const _PcMenuRow(
+                            icon: Icons.share_outlined,
+                            label: 'Share this PC with someone you trust'),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 28),
+                          child: Text(kPcShareNeedsStickOnlyOff,
+                              style: TextStyle(
+                                  fontFamily: kPcUiFont,
+                                  fontSize: 12,
+                                  color: PcColors.muted)),
+                        ),
+                      ]),
+                ))
+          else
+            const PopupMenuItem(
+                value: 'share',
+                height: 40,
+                child: _PcMenuRow(
+                    icon: Icons.share_outlined,
+                    label: 'Share this PC with someone you trust')),
         ],
       ],
     );
@@ -2196,6 +2222,29 @@ class _PcStatusDotState extends State<PcStatusDot> {
 // Gear menu as a panel that slides in from the right edge of the window.
 // Closes on a click outside it or on Esc.
 
+/// Home PC: whether Stick-only mode is on. Sharing this PC needs it off, so
+/// "Share this PC" is greyed out while it is on.
+final pcStickOnlyOn = ValueNotifier<bool>(true);
+
+const kPcShareNeedsStickOnlyOff = 'Turn off Stick-only mode to share this PC.';
+
+Future<void> pcRefreshStickOnly() async {
+  if (pcIsPortable()) return;
+  try {
+    pcStickOnlyOn.value =
+        await bind.mainGetCommon(key: 'pca-stick-only') != 'false';
+  } catch (_) {}
+}
+
+/// Whether this USB stick has no home PC yet.
+Future<bool> pcStickNeedsHomePcCheck() async {
+  try {
+    return await bind.mainGetCommon(key: 'pca-has-home-pc') == 'false';
+  } catch (_) {
+    return false;
+  }
+}
+
 class PcSideMenu extends StatefulWidget {
   const PcSideMenu({
     Key? key,
@@ -2208,6 +2257,9 @@ class PcSideMenu extends StatefulWidget {
     this.onPaired,
     this.onChangePin,
     this.onAbout,
+    this.onSetupHome,
+    this.onRecover,
+    this.onStickOnly,
     this.width = 260,
     this.bottomInset = 0,
   }) : super(key: key);
@@ -2226,6 +2278,14 @@ class PcSideMenu extends StatefulWidget {
   /// Home PC only: "Change PC PIN".
   final VoidCallback? onChangePin;
   final VoidCallback? onAbout;
+
+  /// USB stick only: "Set up this PC as your home PC" (shown only while the
+  /// stick has no home PC) and "Recover access".
+  final VoidCallback? onSetupHome;
+  final VoidCallback? onRecover;
+
+  /// Home PC only: "Stick-only mode".
+  final VoidCallback? onStickOnly;
   final double width;
 
   /// Space left free at the bottom (compact mode keeps its bottom bar visible).
@@ -2241,9 +2301,31 @@ class _PcSideMenuState extends State<PcSideMenu>
       vsync: this, duration: const Duration(milliseconds: 220))
     ..value = widget.open ? 1 : 0;
 
+  /// Whether the stick has no home PC yet (setup is offered then only).
+  bool _needsHome = false;
+
+  void _checkHome() {
+    if (widget.onShare != null) {
+      pcRefreshStickOnly().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    if (widget.onSetupHome == null) return;
+    pcStickNeedsHomePcCheck().then((v) {
+      if (mounted && v != _needsHome) setState(() => _needsHome = v);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _checkHome();
+  }
+
   @override
   void didUpdateWidget(PcSideMenu old) {
     super.didUpdateWidget(old);
+    if (widget.open && !old.open) _checkHome();
     if (widget.open != old.open) {
       // Plays even with Windows animation effects off: the slide is short and
       // shows where the menu came from.
@@ -2333,6 +2415,14 @@ class _PcSideMenuState extends State<PcSideMenu>
                     _item(Icons.usb_rounded, 'Paired devices', widget.onPaired!),
                   if (widget.onChangePin != null)
                     _item(Icons.pin_outlined, 'Change PC PIN', widget.onChangePin!),
+                  if (widget.onStickOnly != null)
+                    _item(Icons.verified_user_outlined, 'Stick-only mode',
+                        widget.onStickOnly!),
+                  if (widget.onSetupHome != null && _needsHome)
+                    _item(Icons.home_outlined, 'Set up this PC as your home PC',
+                        widget.onSetupHome!),
+                  if (widget.onRecover != null)
+                    _item(Icons.key_rounded, 'Recover access', widget.onRecover!),
                   _item(Icons.help_outline_rounded, 'Help', widget.onHelp),
                   if (widget.onAbout != null)
                     _item(Icons.info_outline_rounded, 'About', widget.onAbout!),
@@ -2383,8 +2473,15 @@ class _PcSideMenuState extends State<PcSideMenu>
                               fontSize: 12,
                               color: PcColors.muted)),
                     ),
-                    _item(Icons.share_outlined,
-                        'Share this PC with someone you trust', widget.onShare!),
+                    if (pcStickOnlyOn.value)
+                      const _PcPanelItem(
+                          icon: Icons.share_outlined,
+                          label: 'Share this PC with someone you trust',
+                          note: kPcShareNeedsStickOnlyOff,
+                          onTap: null)
+                    else
+                      _item(Icons.share_outlined,
+                          'Share this PC with someone you trust', widget.onShare!),
                   ],
                 ],
               ),
@@ -2613,10 +2710,13 @@ class _PcSwitchRow extends StatelessWidget {
 
 class _PcPanelItem extends StatefulWidget {
   const _PcPanelItem(
-      {required this.icon, required this.label, required this.onTap});
+      {required this.icon, required this.label, required this.onTap, this.note});
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
+
+  /// Null: greyed out, with [note] saying why.
+  final VoidCallback? onTap;
+  final String? note;
 
   @override
   State<_PcPanelItem> createState() => _PcPanelItemState();
@@ -2625,8 +2725,36 @@ class _PcPanelItem extends StatefulWidget {
 class _PcPanelItemState extends State<_PcPanelItem> {
   bool _hover = false;
 
+  Widget _disabled() {
+    final color = PcColors.muted;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(widget.icon, size: 17, color: color),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(widget.label,
+                style: TextStyle(
+                    fontFamily: kPcUiFont,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: color)),
+            if (widget.note != null) ...[
+              const SizedBox(height: 3),
+              Text(widget.note!,
+                  style: TextStyle(
+                      fontFamily: kPcUiFont, fontSize: 12, color: color)),
+            ],
+          ]),
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.onTap == null) return _disabled();
     final color = _hover ? PcColors.accent : PcColors.text;
     return MouseRegion(
       cursor: SystemMouseCursors.click,

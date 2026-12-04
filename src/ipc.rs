@@ -1037,6 +1037,9 @@ async fn handle(data: Data, stream: &mut Connection) {
                     value = Some(Config::get_unlock_pin());
                 } else if name == "pca-paired-devices" {
                     value = Some(crate::server::pairing::list_json());
+                } else if name == "pca-stick-only" {
+                    value = Some(crate::server::pairing::stick_only().to_string());
+
                 } else {
                     value = None;
                 }
@@ -1107,6 +1110,15 @@ async fn handle(data: Data, stream: &mut Connection) {
                 } else if name == "pca-paired-remove" {
                     // A paired id, or "*" for all.
                     crate::server::pairing::remove(&value);
+                } else if name == "pca-setup-finish" || name == "pca-stick-only" {
+                    // PC Always: replies go back on the same pipe.
+                    let reply = if name == "pca-setup-finish" {
+                        crate::pc_always::setup_finish(&value).await
+                    } else {
+                        crate::pc_always::set_stick_only_from_ipc(&value)
+                    };
+                    allow_err!(stream.send(&Data::Config((name.clone(), Some(reply)))).await);
+                    return;
                 } else {
                     return;
                 }
@@ -1977,6 +1989,20 @@ async fn set_permanent_password_with_ack_async(v: String) -> ResultType<bool> {
         }
     }
     Ok(false)
+}
+
+/// PC Always: a request on the main pipe that gets a reply (first-setup
+/// pairing, stick-only switch).
+#[tokio::main(flavor = "current_thread")]
+pub async fn pca_request(name: &str, value: String) -> ResultType<String> {
+    let mut c = connect(1_000, "").await?;
+    c.send_config(name, value).await?;
+    if let Some(Data::Config((name2, Some(v)))) = c.next_timeout(10_000).await? {
+        if name2 == name {
+            return Ok(v);
+        }
+    }
+    bail!("No reply from the PC Always service")
 }
 
 #[cfg(feature = "flutter")]

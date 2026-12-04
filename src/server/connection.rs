@@ -386,6 +386,8 @@ pub struct Connection {
     hash: Hash,
     /// PC Always: a pairing key made after a right PC PIN, sent once with the login response.
     pca_new_pair_key: Option<Vec<u8>>,
+    /// PC Always: the new recovery code after a recovery, sent once with the login response.
+    pca_new_recovery_code: Option<String>,
     read_jobs: Vec<fs::TransferJob>,
     timer: crate::RustDeskInterval,
     file_timer: crate::RustDeskInterval,
@@ -607,6 +609,7 @@ impl Connection {
             awaiting_2fa: false,
             trusted_device: None,
             pca_new_pair_key: None,
+            pca_new_recovery_code: None,
             // Defer display enumeration until login succeeds. Monitor login replaces this
             // with the primary index returned with the refreshed display snapshot.
             display_idx: 0,
@@ -2018,6 +2021,9 @@ impl Connection {
         if let Some(key) = self.pca_new_pair_key.take() {
             res.pca_pair_key = key.into();
         }
+        if let Some(code) = self.pca_new_recovery_code.take() {
+            res.pca_recovery_code = code;
+        }
         let mut pi = PeerInfo {
             username: username.clone(),
             version: crate::PROTOCOL_VERSION.to_owned(),
@@ -3181,7 +3187,18 @@ impl Connection {
                     return true;
                 }
                 match super::pairing::verify(&lr.pca_pair_key, &lr.pca_device_fp) {
-                    Some(paired_id) => {
+                    Some((_, kind))
+                        if super::pairing::stick_only() && kind != super::pairing::KIND_STICK =>
+                    {
+                        // PC Always: stick-only mode lets in paired sticks only.
+                        // Old entries with no recorded kind count as not a
+                        // stick, whatever the device says.
+                        let kind = if kind.is_empty() { "device of unknown type" } else { &kind };
+                        log::info!("PC Always: stick-only mode, refusing a paired {}", kind);
+                        self.send_login_error(super::pairing::ERR_STICK_ONLY).await;
+                        return false;
+                    }
+                    Some((paired_id, _)) => {
                         self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
                         super::pairing::note_conn(self.inner.id(), &paired_id);
                         self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
@@ -3199,6 +3216,27 @@ impl Connection {
                         self.send_login_error(super::pairing::ERR_PAIR_INVALID).await;
                     }
                 }
+            } else if !lr.pca_recovery_code.is_empty() {
+                // PC Always: recovery from a stick running the free download,
+                // with the recovery code and the PC PIN.
+                return self
+                    .pca_handle_recovery(PcaRecoveryLogin {
+                        pin_typed: !lr.password.is_empty(),
+                        code: lr.pca_recovery_code.clone(),
+                        device_fp: lr.pca_device_fp.to_vec(),
+                        device_kind: lr.pca_device_kind.clone(),
+                        name: lr.pca_pair_name.clone(),
+                        my_id: lr.my_id.clone(),
+                        my_name: lr.my_name.clone(),
+                    })
+                    .await;
+            } else if super::pairing::stick_only() {
+                // PC Always: stick-only mode. No PC PIN or code login, and no
+                // reconnecting on an earlier session: only paired sticks (above)
+                // and recovery.
+                log::info!("PC Always: stick-only mode, refusing a login without a stick key");
+                self.send_login_error(super::pairing::ERR_STICK_ONLY).await;
+                return false;
             } else if self.is_recent_session(false) {
                 if !self.send_logon_response_and_keep_alive().await {
                     return false;
@@ -3240,8 +3278,15 @@ impl Connection {
                     self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
                     if !lr.pca_pair_name.is_empty() && !lr.pca_device_fp.is_empty() {
                         if self.stream.is_secured() {
-                            let (paired_id, key) =
-                                super::pairing::add(&lr.pca_pair_name, &lr.pca_device_fp);
+                            // Paired with the PC PIN (stick-only mode off):
+                            // what the device says it is is not trusted, so
+                            // it is recorded as unverified. Only setup and
+                            // recovery pair a stick that stick-only accepts.
+                            let (paired_id, key) = super::pairing::add(
+                                &lr.pca_pair_name,
+                                &lr.pca_device_fp,
+                                super::pairing::KIND_UNVERIFIED,
+                            );
                             super::pairing::note_conn(self.inner.id(), &paired_id);
                             self.pca_new_pair_key = Some(key);
                         } else {
@@ -4997,6 +5042,90 @@ impl Connection {
         } else {
             self.turn_off_privacy(t.impl_key).await;
         }
+    }
+
+    /// PC Always: recovery login. Needs the recovery code and the PC PIN (the
+    /// password), from a USB stick, over an encrypted connection. Wrong tries
+    /// count towards the PC PIN lockout, and the reply never says which of the
+    /// two was wrong. On success: every paired device is removed (their
+    /// sessions close), this stick is paired, and a new recovery code replaces
+    /// the used one; the key and the new code go back once with the login
+    /// response.
+    async fn pca_handle_recovery(&mut self, lr: PcaRecoveryLogin) -> bool {
+        use super::{pairing, pin_lockout, recovery};
+        if let Some(secs) = pin_lockout::locked_secs_left() {
+            self.send_login_error(pin_lockout::locked_error(secs)).await;
+            return true;
+        }
+        if !self.stream.is_secured() {
+            log::warn!("PC Always: recovery refused over an unencrypted connection");
+            self.send_login_error("Recovery needs an encrypted connection.").await;
+            return false;
+        }
+        if lr.device_fp.is_empty() || pairing::clean_kind(&lr.device_kind) != pairing::KIND_STICK {
+            self.send_login_error("Recovery only works from a PC Always USB stick.").await;
+            return false;
+        }
+        if !recovery::has_code() {
+            self.send_login_error(recovery::ERR_NO_RECOVERY).await;
+            return false;
+        }
+        // First the stick sends the recovery code alone; ask for the PC PIN
+        // (nothing is checked or counted yet).
+        if !lr.pin_typed {
+            self.send_login_error(crate::client::LOGIN_MSG_PASSWORD_EMPTY)
+                .await;
+            return true;
+        }
+        let (failure, res) = self.check_failure(0).await;
+        if !res {
+            return true;
+        }
+        // One recovery at a time; the lock is released before any await.
+        let wrong: Option<String> = {
+            let _one_at_a_time = recovery::RECOVERY_LOCK.lock().unwrap();
+            // Both are always checked, so the time taken says nothing about
+            // which one was wrong.
+            let pin_ok = lr.pin_typed && self.validate_password(false);
+            let code_ok = recovery::verify(&lr.code);
+            if pin_ok && code_ok {
+                pin_lockout::record_success();
+                log::info!("PC Always: recovery accepted: removing every paired device");
+                pairing::remove_all();
+                let (paired_id, key) =
+                    pairing::add(&lr.name, &lr.device_fp, pairing::KIND_STICK);
+                pairing::note_conn(self.inner.id(), &paired_id);
+                self.pca_new_pair_key = Some(key);
+                match recovery::generate(&Config::get_id()) {
+                    Some(code) => self.pca_new_recovery_code = Some(code),
+                    None => log::error!("PC Always: could not make a new recovery code"),
+                }
+                None
+            } else {
+                log::warn!("PC Always: recovery failed");
+                Some(match pin_lockout::record_failure() {
+                    pin_lockout::Outcome::Wrong(left) => {
+                        format!("{}{}", recovery::ERR_RECOVERY_WRONG_PREFIX, left)
+                    }
+                    locked => locked.login_error(),
+                })
+            }
+        };
+        if let Some(err) = wrong {
+            self.update_failure_with_scope(failure, false, 0, FailureScope::Default);
+            self.send_login_error(err).await;
+            return true;
+        }
+        self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
+        self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::PermanentPassword);
+        if !self.begin_trusted_device().await {
+            return false;
+        }
+        if !self.send_logon_response_and_keep_alive().await {
+            return false;
+        }
+        self.try_start_cm(lr.my_id, lr.my_name, self.authorized);
+        true
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -8151,4 +8280,15 @@ mod test {
         assert!(!replaced_by(&conn(3, remote, key(8, "peer")), 2, &mine));
         assert!(!replaced_by(&conn(3, remote, key(7, "other")), 2, &mine));
     }
+}
+
+/// PC Always: what a recovery login needs from the login request.
+struct PcaRecoveryLogin {
+    pin_typed: bool,
+    code: String,
+    device_fp: Vec<u8>,
+    device_kind: String,
+    name: String,
+    my_id: String,
+    my_name: String,
 }

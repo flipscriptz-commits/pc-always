@@ -19,6 +19,7 @@ import 'package:flutter_hbb/desktop/widgets/pc_paired_devices.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_about.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_recovery.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart';
 import 'package:flutter_hbb/utils/pc_session_security.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -172,6 +173,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 : () => DesktopTabPage.onAddSetting(
                     initialPage: SettingsTabKey.safety),
             onAbout: () => showPcAboutDialog(context),
+            onSetupHome: pcIsPortable() ? () => showPcHomeSetup(context) : null,
+            onRecover: pcIsPortable() ? () => showPcRecover(context) : null,
+            onStickOnly: pcHasPairedDevices()
+                ? () => showPcStickOnly(context)
+                : null,
             onHelp: () => _showHelp.value = true,
             onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
           )),

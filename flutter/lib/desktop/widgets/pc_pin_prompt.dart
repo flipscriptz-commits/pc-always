@@ -12,7 +12,7 @@ import 'package:flutter_hbb/desktop/widgets/pc_code_card.dart';
 
 /// What Rust sends with the PC PIN request (see pca_pin_prompt_text in client.rs).
 class PcPinRequest {
-  String notice = ''; // "", "wrong:<tries left>", "unpaired"
+  String notice = ''; // "", "wrong:<tries left>", "unpaired", "recovery"
   String host = '';
   String remember = ''; // "stick", "computer" or "" (cannot pair)
 
@@ -36,13 +36,20 @@ class PcPinRequest {
         'PC PIN', int.tryParse(notice.substring('wrong:'.length)) ?? 99);
   }
 
+  bool get recovery => notice == 'recovery';
+
   String get note {
+    if (recovery) {
+      return 'Recovering access: this stick will be paired, and every other '
+          'stick stops working.';
+    }
     if (notice != 'unpaired') return '';
     return 'This PC no longer recognises this device. '
         'Enter the PC PIN to pair it again.';
   }
 
   String? get rememberLabel {
+    if (recovery) return null; // a recovery always pairs this stick
     if (remember == 'stick') return 'Remember on this USB stick';
     if (remember == 'computer') return 'Remember on this computer';
     return null;

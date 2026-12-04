@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_add_pc.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_prompt.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_recovery.dart';
 import 'package:flutter_hbb/utils/pc_auto_resolution.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -939,6 +940,12 @@ class FfiModel with ChangeNotifier {
     } else if (type == 'input-password') {
       pcPinPrompt(sessionId, dialogManager,
           text: text ?? '', peerId: parent.target?.id ?? '');
+    } else if (type == 'pca-recovery-code') {
+      pcRecoveryCodePrompt(sessionId, dialogManager, text ?? '');
+    } else if (type == 'pca-recovery-failed') {
+      pcRecoveryFailedPrompt(sessionId, dialogManager, text ?? '');
+    } else if (type == 'pca-stick-only') {
+      pcStickOnlyPrompt(sessionId, dialogManager);
     } else if (type == 'pca-pin-locked') {
       pcPinLockedPrompt(sessionId, dialogManager,
           text: text ?? '',
