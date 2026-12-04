@@ -82,6 +82,26 @@ inline DWORD RemoveService(const wchar_t* name) {
   return error == ERROR_SERVICE_MARKED_FOR_DELETE ? ERROR_SUCCESS : error;
 }
 
+// PC Always: restart after a crash or an error exit (5 s, 5 s, 30 s; the count
+// resets after a day), as the old "sc failure" line did. The service also sets
+// this itself when it starts. Failure here does not stop the install.
+inline void SetRestartOnFailure(SC_HANDLE service) {
+  SC_ACTION actions[3] = {{SC_ACTION_RESTART, 5000},
+                          {SC_ACTION_RESTART, 5000},
+                          {SC_ACTION_RESTART, 30000}};
+  SERVICE_FAILURE_ACTIONSW failure{};
+  failure.dwResetPeriod = 86400;
+  failure.cActions = 3;
+  failure.lpsaActions = actions;
+  SERVICE_FAILURE_ACTIONS_FLAG flag{};
+  flag.fFailureActionsOnNonCrashFailures = TRUE;
+  if (!ChangeServiceConfig2W(service, SERVICE_CONFIG_FAILURE_ACTIONS, &failure) ||
+      !ChangeServiceConfig2W(service, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, &flag)) {
+    std::fwprintf(stderr, L"Could not set restart on failure: Windows error %lu\n",
+                  GetLastError());
+  }
+}
+
 inline DWORD InstallService(const wchar_t* name, const wchar_t* executable,
                             bool rollback_on_failure) {
   if (!*executable || wcschr(executable, L'"')) {
@@ -89,7 +109,11 @@ inline DWORD InstallService(const wchar_t* name, const wchar_t* executable,
   }
   const std::wstring binary_path =
       L"\"" + std::wstring(executable) + L"\" --service";
-  const std::wstring display_name = std::wstring(name) + L" Service";
+  // PC Always: shown as "PC Always" in services.msc; the service name itself
+  // stays "PCAlways" so existing installs still upgrade.
+  const std::wstring display_name = std::wstring_view(name) == L"PCAlways"
+                                        ? std::wstring(L"PC Always")
+                                        : std::wstring(name) + L" Service";
   ServiceHandle manager(
       OpenSCManagerW(nullptr, nullptr,
                      SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE),
@@ -99,12 +123,16 @@ inline DWORD InstallService(const wchar_t* name, const wchar_t* executable,
   }
   ServiceHandle service(
       CreateServiceW(manager.get(), name, display_name.c_str(),
-                     SERVICE_START | DELETE, SERVICE_WIN32_OWN_PROCESS,
+                     SERVICE_START | SERVICE_CHANGE_CONFIG | DELETE,
+                     SERVICE_WIN32_OWN_PROCESS,
                      SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
                      binary_path.c_str(), nullptr,
                      nullptr, nullptr, nullptr, nullptr),
       CloseServiceHandle);
   const bool created = service != nullptr;
+  if (created) {
+    SetRestartOnFailure(service.get());
+  }
   // --after-install can reuse a registration. Preserve its executable and
   // account, as the previous create-then-start script did.
   if (!service && GetLastError() == ERROR_SERVICE_EXISTS) {

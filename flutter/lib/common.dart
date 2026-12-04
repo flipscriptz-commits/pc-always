@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart' show pcCountUse;
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/desktop/widgets/refresh_wrapper.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_home_window.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_skin.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/main.dart';
@@ -2928,6 +2929,9 @@ bool isRunningInPortableMode() {
 Future<void> onActiveWindowChanged() async {
   print(
       "[MultiWindowHandler] active window changed: ${rustDeskWinManager.getActiveWindows()}");
+  // PC Always: a session ending brings the home window back instead of
+  // closing the app.
+  if (await pcHomeFollowSessions()) return;
   if (rustDeskWinManager.getActiveWindows().isEmpty) {
     // close all sub windows
     try {

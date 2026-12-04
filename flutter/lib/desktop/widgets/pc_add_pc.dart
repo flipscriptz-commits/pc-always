@@ -23,6 +23,9 @@ const _kPendingMaxAge = Duration(minutes: 15);
 /// hyphen).
 const kPcOneClick = 'one⁠-⁠click';
 
+/// The button (and dialog) that saves a PC to Favorites; was "Add a PC".
+const kPcCreateFavorite = 'Create One-Click Favorite';
+
 /// Notes that [id] is being added, with "Remember" [remember].
 Future<void> pcSetAddPending(String id, bool remember) async {
   // Added again on purpose: back in Favorites if it was removed.

@@ -2049,6 +2049,29 @@ class PcWindowDragArea extends StatelessWidget {
   }
 }
 
+/// The title bar's empty part, under the home page's content: double-click
+/// maximizes or restores the window. It lies under the gear and the other
+/// controls, so their clicks never reach it and are never held back while
+/// Flutter waits to see whether a second click follows.
+class PcTitleBarDoubleClick extends StatelessWidget {
+  const PcTitleBarDoubleClick({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onPanStart: (_) => windowManager.startDragging(),
+      onDoubleTap: () async {
+        if (await windowManager.isMaximized()) {
+          await windowManager.unmaximize();
+        } else {
+          await windowManager.maximize();
+        }
+      },
+    );
+  }
+}
+
 /// The title bar's colour (the skin's, darker than the window), drawn under
 /// the home page's content and the caption strip.
 class PcTitleBarBackground extends StatelessWidget {
@@ -2071,8 +2094,8 @@ const double kPcCaptionButtonsWidth = 3 * 34 + 6;
 const double kPcCaptionLogoScale = .46;
 
 /// The home screen has no title bar: this strip along the top moves the window
-/// (Windows snap included, as it uses the system move), double-click
-/// maximizes or restores it, and small minimize, maximize/restore and close
+/// (Windows snap included, as it uses the system move; double-click to
+/// maximize is under the page, see [PcTitleBarDoubleClick]), and small minimize, maximize/restore and close
 /// buttons sit in the top-right.
 /// It lies over the screen: the drag area is translucent, so whatever is under
 /// it still gets its clicks.
@@ -2120,67 +2143,82 @@ class _PcCaptionStripState extends State<PcCaptionStrip> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    // The bar's colour is painted by the home page under its content (see
+    // PcTitleBarBackground), so the gear stays visible. The faint line under
+    // the strip takes no clicks: a decorated box would count its whole area as
+    // hit and swallow clicks meant for the home page, such as the gear's.
+    return SizedBox(
       height: kPcCaptionHeight,
-      // A faint line under it; the bar's colour is painted by the home page
-      // under its content (see PcTitleBarBackground), so the gear stays visible.
-      decoration: BoxDecoration(
-        border: Border(
-            bottom: BorderSide(color: PcColors.accent.withOpacity(.18))),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Stack(children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onPanStart: (_) => windowManager.startDragging(),
-                  onDoubleTap: _toggleMaximize,
-                ),
+      child: Stack(children: [
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 1,
+          child: IgnorePointer(
+              child: ColoredBox(color: PcColors.accent.withOpacity(.18))),
+        ),
+        Positioned.fill(child: _buildRow()),
+      ]),
+    );
+  }
+
+  Widget _buildRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: Stack(children: [
+            Positioned.fill(
+              // Drag only. Double-click is caught under the page (see
+              // PcTitleBarDoubleClick): a double-tap listener here would hold
+              // every click on the strip, the gear's included, for the
+              // double-click time.
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (_) => windowManager.startDragging(),
               ),
-              // Small logo top-left; it lets presses through, so the
-              // window can be dragged by it too.
-              const Positioned(
-                left: 12,
-                top: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: Center(
-                      child: PcAlwaysLogo(
-                          scale: kPcCaptionLogoScale, bright: true)),
-                ),
+            ),
+            // Small logo top-left; it lets presses through, so the
+            // window can be dragged by it too.
+            const Positioned(
+              left: 12,
+              top: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Center(
+                    child: PcAlwaysLogo(
+                        scale: kPcCaptionLogoScale, bright: true)),
               ),
-            ]),
-          ),
-          _PcCaptionButton(
-            tooltip: 'Minimize',
-            icon: Icons.remove_rounded,
-            onTap: () => windowManager.minimize(),
-          ),
-          _PcCaptionButton(
-            tooltip: _maximized ? 'Restore' : 'Maximize',
-            icon: _maximized
-                ? Icons.filter_none_rounded
-                : Icons.crop_square_rounded,
-            iconSize: _maximized ? 12 : 15,
-            onTap: _toggleMaximize,
-          ),
-          _PcCaptionButton(
-            tooltip: 'Close',
-            icon: Icons.close_rounded,
-            isClose: true,
-            onTap: () async {
-              if (await widget.onClose?.call() ?? true) {
-                // Same as the old close button: the main window's own close
-                // handling (tray, open sessions) runs from here.
-                Future.delayed(Duration.zero, () => windowManager.close());
-              }
-            },
-          ),
-          const SizedBox(width: 6),
-        ],
-      ),
+            ),
+          ]),
+        ),
+        _PcCaptionButton(
+          tooltip: 'Minimize',
+          icon: Icons.remove_rounded,
+          onTap: () => windowManager.minimize(),
+        ),
+        _PcCaptionButton(
+          tooltip: _maximized ? 'Restore' : 'Maximize',
+          icon: _maximized
+              ? Icons.filter_none_rounded
+              : Icons.crop_square_rounded,
+          iconSize: _maximized ? 12 : 15,
+          onTap: _toggleMaximize,
+        ),
+        _PcCaptionButton(
+          tooltip: 'Close',
+          icon: Icons.close_rounded,
+          isClose: true,
+          onTap: () async {
+            if (await widget.onClose?.call() ?? true) {
+              // Same as the old close button: the main window's own close
+              // handling (tray, open sessions) runs from here.
+              Future.delayed(Duration.zero, () => windowManager.close());
+            }
+          },
+        ),
+        const SizedBox(width: 6),
+      ],
     );
   }
 }

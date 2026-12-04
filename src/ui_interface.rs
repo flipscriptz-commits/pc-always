@@ -504,7 +504,26 @@ pub fn set_option(key: String, value: String) {
                 return;
             }
         }
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        // PC Always: on Windows, Stop only stops the service and Start starts
+        // the same one; the service is never removed here.
+        #[cfg(target_os = "windows")]
+        {
+            if crate::platform::is_installed() {
+                if value == "Y" {
+                    if crate::platform::stop_service_keep_registration() {
+                        return;
+                    }
+                } else if crate::platform::is_installed_daemon() {
+                    if crate::platform::start_registered_service() {
+                        return;
+                    }
+                } else if crate::platform::install_service() {
+                    return;
+                }
+                // Done: record the new state below as usual.
+            }
+        }
+        #[cfg(target_os = "linux")]
         {
             if crate::platform::is_installed() {
                 if value == "Y" {
