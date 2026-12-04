@@ -1,6 +1,8 @@
 // PC Always: "Choose a PIN" screen on the home PC, shown when setup did not set
 // one (silent installs, or upgrades from builds without a PIN).
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/consts.dart';
@@ -16,7 +18,30 @@ Future<bool> pcNeedsPin() async {
   // installed on the same computer must not make it ask for one).
   if (pcIsPortable()) return false;
   if (!bind.mainIsInstalled() || bind.isOutgoingOnly()) return false;
+  if (!pcCanAskPin(
+      exe: Platform.resolvedExecutable,
+      installDir: bind.installInstallPath(),
+      installedIsOlder: bind.mainIsInstalledLowerVersion())) {
+    return false;
+  }
   return (await bind.mainGetCommon(key: 'permanent-password-set')) == 'false';
+}
+
+/// Only the installed app can ask for and save the PIN: the service answers
+/// no other exe. A copy run from elsewhere (the single-file EXE unpacks to
+/// AppData), or a newer one over an older install, opens the home page
+/// instead, where "Click to upgrade" installs it. Asking there would always
+/// fail and wrongly claim no PIN is set.
+bool pcCanAskPin(
+    {required String exe,
+    required String installDir,
+    required bool installedIsOlder}) {
+  String norm(String p) =>
+      p.replaceAll('/', r'\').replaceAll(RegExp(r'\\+$'), '').toLowerCase();
+  final i = exe.replaceAll('/', r'\').lastIndexOf(r'\');
+  final exeDir = i < 0 ? '' : exe.substring(0, i);
+  if (installDir.isEmpty || norm(exeDir) != norm(installDir)) return false;
+  return !installedIsOlder;
 }
 
 /// The app opens on a Passcode or PIN screen (stick to unlock or set up, or
