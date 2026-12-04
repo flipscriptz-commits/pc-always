@@ -2479,6 +2479,11 @@ impl Connection {
     }
 
     fn try_start_cm(&mut self, peer_id: String, name: String, authorized: bool) {
+        // PC Always: start the connection manager now (see the login handling).
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if !should_use_terminal_os_login_scope(self.terminal, &self.lr.os_login.username) {
+            self.try_start_cm_ipc();
+        }
         self.send_to_cm(ipc::Data::Login {
             id: self.inner.id(),
             is_file_transfer: self.file_transfer.is_some(),
@@ -3127,10 +3132,13 @@ impl Connection {
                 return false;
             }
 
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            if !should_use_terminal_os_login_scope(self.terminal, &lr.os_login.username) {
-                self.try_start_cm_ipc();
-            }
+            // PC Always: the connection manager is no longer started here,
+            // before the PC PIN is checked. With no logged-in session it
+            // closes itself after about 6 seconds, which dropped the
+            // connection while the PIN prompt was still open. It now starts
+            // in try_start_cm, once there is a session to show (logged in, or
+            // waiting for approval). Messages sent to it before then wait in
+            // its queue.
 
             // https://github.com/rustdesk/rustdesk-server-pro/discussions/646
             // `is_logon` is used to check login with `OPTION_ALLOW_LOGON_SCREEN_PASSWORD` == "Y".
