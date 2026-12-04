@@ -9,13 +9,22 @@
 				<File Id="App.exe" Name="$(var.Product).exe" KeyPath="yes" Checksum="yes">
 					<!--<fire:FirewallException Id="AppEx" Name="$(var.Product) Service" Scope="any" IgnoreFailure="yes" />-->
 				</File>
+				<!-- PC Always: the service is installed, started and removed by Windows
+				     Installer itself. The old CreateStartService custom action ignored its
+				     own failures, so an install could finish with no service at all.
+				     Vital: if the service cannot be installed, the install fails and rolls
+				     back instead. Auto-start: it also starts with Windows. -->
+				<ServiceInstall Id="AppService" Name="$(var.Product)" DisplayName="$(var.Product) Service"
+					Description="Lets your PC Always USB stick connect to this PC."
+					Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="--service" Vital="yes" />
+				<ServiceControl Id="AppServiceControl" Name="$(var.Product)"
+					Start="install" Stop="both" Remove="uninstall" Wait="yes" />
 			</Component>
 		</DirectoryRef>
 
 		<CustomAction Id="RemoveRuntimeGeneratedFiles.SetParam" Return="check" Property="RemoveRuntimeGeneratedFiles" Value="[INSTALLFOLDER_INNER]" />
 		<CustomAction Id="AddFirewallRules.SetParam" Return="check" Property="AddFirewallRules" Value="1[INSTALLFOLDER_INNER]$(var.Product).exe" />
 		<CustomAction Id="RemoveFirewallRules.SetParam" Return="check" Property="RemoveFirewallRules" Value="0[INSTALLFOLDER_INNER]$(var.Product).exe" />
-		<CustomAction Id="CreateStartService.SetParam" Return="check" Property="CreateStartService" Value="$(var.Product);&quot;[INSTALLFOLDER_INNER]$(var.Product).exe&quot; --service" />
 		<CustomAction Id="TryStopDeleteService.SetParam" Return="check" Property="TryStopDeleteService" Value="$(var.Product)" />
 		<!-- "<app exe>|<PIN>"; HideTarget keeps the PIN out of the log. -->
 		<CustomAction Id="SetPin.SetParam" Return="check" Property="SetPin" Value="[INSTALLFOLDER_INNER]$(var.Product).exe|[PCALWAYS_PIN]" HideTarget="yes" />
@@ -47,13 +56,13 @@
 			<Custom Action="SetPropertyIsServiceRunning.SetParam.PropertyName" Before="SetPropertyIsServiceRunning" Condition="Installed" />
 
 
-			<!-- Do not call CreateStartService if is uninstalling. -->
-			<!-- (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE) means uninstalling. -->
-			<Custom Action="CreateStartService" Before="InstallFinalize" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
-			<Custom Action="CreateStartService.SetParam" Before="CreateStartService" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<!-- PC Always: the service is created and started by ServiceInstall and
+			     ServiceControl on the App.exe component (InstallServices, StartServices).
+			     TryStopDeleteService, earlier in the sequence, clears a same-named service
+			     left by an EXE install, so InstallServices never meets an existing one. -->
 
 			<!-- PC Always: apply the PIN chosen in setup once the service is running. -->
-			<Custom Action="SetPin" After="CreateStartService" Condition="PCALWAYS_PIN AND (NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<Custom Action="SetPin" After="StartServices" Condition="PCALWAYS_PIN AND (NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
 			<Custom Action="SetPin.SetParam" Before="SetPin" Condition="PCALWAYS_PIN AND (NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
 
 			<Custom Action="CustomActionHello" Before="InstallFinalize" />
