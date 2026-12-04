@@ -76,8 +76,13 @@ fn make_tray() -> hbb_common::ResultType<()> {
         None
     };
     let open_i = MenuItem::new(translate("Open".to_owned()), true, None);
+    // PC Always: "Quit" closes the app (home window, session windows and this
+    // tray icon) and leaves the PCAlways service running.
+    let quit_app_i = MenuItem::new(translate("Quit".to_owned()), true, None);
     if let Some(quit_i) = &quit_i {
         tray_menu.append_items(&[&open_i, quit_i]).ok();
+    } else if cfg!(windows) {
+        tray_menu.append_items(&[&open_i, &quit_app_i]).ok();
     } else {
         tray_menu.append_items(&[&open_i]).ok();
     }
@@ -222,6 +227,17 @@ fn make_tray() -> hbb_common::ResultType<()> {
                 }
             } else if event.id == open_i.id() {
                 open_func();
+            } else if event.id == quit_app_i.id() {
+                #[cfg(windows)]
+                {
+                    let _ = _tray_icon
+                        .lock()
+                        .unwrap()
+                        .as_mut()
+                        .map(|t| t.set_visible(false));
+                    crate::platform::quit_app_keep_service();
+                }
+                *control_flow = ControlFlow::Exit;
             }
         }
 

@@ -896,8 +896,40 @@ impl Config {
         }
     }
 
+    /// PC Always: true when the config file holds something but nothing of it
+    /// was read (locked by a virus scanner, a backup or another process just
+    /// then). Code and key pair must then not be made anew over it.
+    fn pca_load_failed(config: &Config) -> bool {
+        config.id.is_empty()
+            && config.enc_id.is_empty()
+            && config.key_pair.0.is_empty()
+            && std::fs::metadata(Self::file())
+                .map(|m| m.len() > 0)
+                .unwrap_or(false)
+    }
+
+    /// PC Always: reads the config again for up to 3 s after a failed read.
+    fn pca_reload() -> Config {
+        let mut config = Config::default();
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            config = Config::load_::<Config>("");
+            if !Self::pca_load_failed(&config) {
+                log::warn!("PC Always: config was briefly unreadable; kept this PC's code and key");
+                return config;
+            }
+        }
+        log::error!("PC Always: could not read {:?}; a new code and key may be made", Self::file());
+        config
+    }
+
     fn load() -> Config {
         let mut config = Config::load_::<Config>("");
+        // PC Always: a briefly unreadable file must not lead to a new code
+        // (and then a new key) being written over this PC's identity.
+        if Self::pca_load_failed(&config) {
+            config = Self::pca_reload();
+        }
         let mut store = false;
         if let Err(err) = Self::validate_or_decrypt_permanent_password_storage(&mut config) {
             log::error!("Failed to validate or decrypt permanent password storage: {err}");
@@ -1435,8 +1467,19 @@ impl Config {
             return p.clone();
         }
         let mut config = Config::load_::<Config>("");
+        // PC Always: a config file that is there but could not be read just
+        // now (locked by a virus scanner, a backup or another process) loads
+        // as empty. Never answer that with a new key pair: that would change
+        // this PC's identity. Try again before deciding there is no key.
+        if Self::pca_load_failed(&config) {
+            config = Self::pca_reload();
+        }
         if config.key_pair.0.is_empty() {
-            log::info!("Generated new keypair for id: {}", config.id);
+            log::warn!(
+                "Generated new keypair for id: {} (config file {:?})",
+                config.id,
+                Self::file()
+            );
             let (pk, sk) = sign::gen_keypair();
             let key_pair = (sk.0.to_vec(), pk.0.into());
             config.key_pair = key_pair.clone();
@@ -1927,10 +1970,10 @@ impl Config {
         *lock = cfg;
         lock.store();
         // Drop CONFIG lock before acquiring KEY_PAIR lock to avoid potential deadlock.
-        #[cfg(target_os = "macos")]
+        // PC Always: on every platform, so a process that synced the service's
+        // config never keeps signing or registering with an older cached key.
         let new_key_pair = lock.key_pair.clone();
         drop(lock);
-        #[cfg(target_os = "macos")]
         Self::invalidate_key_pair_cache_if_changed(&new_key_pair);
         true
     }
@@ -1940,7 +1983,6 @@ impl Config {
     /// If we use Some with an empty key_pair, get_key_pair() would always return
     /// the empty key_pair from cache without regenerating.
     /// By clearing the cache, get_key_pair() will reload and regenerate if needed.
-    #[cfg(target_os = "macos")]
     fn invalidate_key_pair_cache_if_changed(new_key_pair: &KeyPair) {
         let mut key_pair_cache = KEY_PAIR.lock().unwrap();
         if let Some(cached) = key_pair_cache.as_ref() {
