@@ -1880,8 +1880,10 @@ const kPcPortableNote =
 class PcOwnCode extends StatelessWidget {
   const PcOwnCode({Key? key}) : super(key: key);
 
-  /// Small line under the Connect button, in both window sizes.
-  static const height = 32.0;
+  /// Small line under the Connect button, and the hint under it.
+  static const rowHeight = 32.0;
+  static const hintHeight = 20.0;
+  static const height = rowHeight + hintHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -1905,8 +1907,8 @@ class PcOwnCode extends StatelessWidget {
     }
     final id = gFFI.serverModel.serverId;
     const codeSize = 17.5;
-    return SizedBox(
-      height: height,
+    final row = SizedBox(
+      height: rowHeight,
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: id,
         builder: (context, value, _) {
@@ -1953,7 +1955,7 @@ class PcOwnCode extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                Text('share this',
+                Text('Share this',
                     style: TextStyle(
                         fontFamily: kPcUiFont,
                         fontSize: 13,
@@ -1962,6 +1964,27 @@ class PcOwnCode extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+    return SizedBox(
+      height: height,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row,
+          // What the code is for: smaller and dimmer than the code, centred.
+          SizedBox(
+            height: hintHeight,
+            child: Text('Provide it to the person connecting to you.',
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontFamily: kPcUiFont,
+                    fontSize: 12,
+                    color: PcColors.muted)),
+          ),
+        ],
       ),
     );
   }
@@ -2048,7 +2071,7 @@ class PcWindowDragArea extends StatelessWidget {
 }
 
 /// The title bar's empty part, under the home page's content: double-click
-/// maximizes or restores the window. It lies under the gear and the other
+/// steps through the window's three sizes (see [pcCycleWindowSize]). It lies under the gear and the other
 /// controls, so their clicks never reach it and are never held back while
 /// Flutter waits to see whether a second click follows.
 class PcTitleBarDoubleClick extends StatelessWidget {
@@ -2059,13 +2082,7 @@ class PcTitleBarDoubleClick extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onPanStart: (_) => windowManager.startDragging(),
-      onDoubleTap: () async {
-        if (await windowManager.isMaximized()) {
-          await windowManager.unmaximize();
-        } else {
-          await windowManager.maximize();
-        }
-      },
+      onDoubleTap: pcCycleWindowSize,
     );
   }
 }
@@ -2131,13 +2148,8 @@ class _PcCaptionStripState extends State<PcCaptionStrip> with WindowListener {
   @override
   void onWindowUnmaximize() => setState(() => _maximized = false);
 
-  Future<void> _toggleMaximize() async {
-    if (await windowManager.isMaximized()) {
-      await windowManager.unmaximize();
-    } else {
-      await windowManager.maximize();
-    }
-  }
+  // Maximised -> small -> medium -> maximised.
+  Future<void> _toggleMaximize() => pcCycleWindowSize();
 
   @override
   Widget build(BuildContext context) {

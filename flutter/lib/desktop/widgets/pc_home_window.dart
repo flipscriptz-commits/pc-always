@@ -2,7 +2,7 @@
 // back when the last session window closes.
 //
 // When the first session window (remote desktop, file transfer and so on)
-// opens, the home window is minimised. When the last one closes, the home
+// opens, the home window is hidden (no second taskbar entry). When the last one closes, the home
 // window comes back where it was without being activated (no focus change,
 // nothing moved or reordered), also if it was closed (hidden) meanwhile: the
 // app no longer quits just because a session ended.
@@ -34,9 +34,10 @@ Future<bool> pcHomeFollowSessions() async {
     if (!_hadSession) {
       _hadSession = true;
       try {
-        if (await windowManager.isVisible() &&
-            !await windowManager.isMinimized()) {
-          await windowManager.minimize();
+        // Hidden, not minimised: no second PC Always entry on the taskbar
+        // while the session is open.
+        if (await windowManager.isVisible()) {
+          await windowManager.hide();
         }
       } catch (e) {
         debugPrint('PC Always home window: $e');

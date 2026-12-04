@@ -2914,6 +2914,18 @@ pub fn main_get_common(key: String) -> String {
 }
 
 pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
+    // PC Always: installed by the MSI. An MSI install upgrades with a newer
+    // MSI only; the EXE refuses to install over it.
+    if key == "pca-is-msi-installed" {
+        #[cfg(windows)]
+        return SyncReturn(
+            crate::platform::windows::is_msi_installed()
+                .unwrap_or(false)
+                .to_string(),
+        );
+        #[cfg(not(windows))]
+        return SyncReturn(false.to_string());
+    }
     // PC Always: running from a USB stick (portable, client-only).
     // PC Always: Favorites data, sealed in the vault (Passcode-locked on a
     // stick), and the ids of the paired PCs.

@@ -40,6 +40,34 @@ void main() {
     expect(min(st: const Size(900, 22)).width, greaterThan(base.width));
   });
 
+  group('maximize cycle: maximised -> small -> medium -> maximised', () {
+    const minSize = Size(908, 346);
+    test('steps', () {
+      expect(
+          pcNextWindowStep(
+              maximized: true, current: const Size(3840, 1552), min: minSize),
+          PcWindowStep.small);
+      expect(
+          pcNextWindowStep(
+              maximized: false, current: const Size(909, 347), min: minSize),
+          PcWindowStep.medium);
+      expect(
+          pcNextWindowStep(
+              maximized: false, current: const Size(2496, 1009), min: minSize),
+          PcWindowStep.large);
+    });
+    test('medium is 65% of the work area, within minimum and work area', () {
+      expect(pcMediumWindowSize(minSize, const Size(3840, 1552)),
+          const Size(2496, 1008.8000000000001));
+      // A small screen: never below the minimum.
+      expect(pcMediumWindowSize(minSize, const Size(1280, 400)),
+          const Size(908, 346));
+      // A minimum larger than the screen: the screen wins.
+      expect(pcMediumWindowSize(const Size(2000, 900), const Size(1280, 720)),
+          const Size(1280, 720));
+    });
+  });
+
   test('a long status never runs under Favorites', () {
     const long = Size(700, 22);
     final m = min(st: long);

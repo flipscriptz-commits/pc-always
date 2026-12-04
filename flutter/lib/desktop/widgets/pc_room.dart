@@ -227,6 +227,10 @@ Size? _pcMainMinApplied;
 /// First launch: the window opens at its measured minimum size, centred.
 bool pcOpenAtMinimum = false;
 
+/// The main window's frame (window size minus content), last measured while
+/// the window was neither maximised nor full screen.
+Size? _pcFrame;
+
 /// [part] needs [need] of the window's content, plus [chrome] the app draws
 /// around it (the tab bar above Settings). The window's own frame is added.
 /// The main window then cannot be dragged smaller than what every part
@@ -234,14 +238,21 @@ bool pcOpenAtMinimum = false;
 /// the window is then fitted to the screen). A window that is smaller grows.
 Future<void> pcSetMainMinSize(String part, Size need,
     {Size chrome = Size.zero}) async {
-  final win = await windowManager.getSize();
   // The frame: window size minus its content (the Flutter view), both now.
-  final view = WidgetsBinding.instance.platformDispatcher.views.first;
-  final content = view.physicalSize / view.devicePixelRatio;
-  final frameW = math.max(0.0, win.width - content.width);
-  final frameH = math.max(0.0, win.height - content.height);
-  _pcMainMinParts[part] = Size(need.width + chrome.width + frameW,
-      need.height + chrome.height + frameH);
+  // Not while maximised or full screen: Windows then pushes the window's
+  // edges off the screen, which is not frame; the last normal one is kept.
+  if (_pcFrame == null ||
+      !(await windowManager.isMaximized() ||
+          await windowManager.isFullScreen())) {
+    final win = await windowManager.getSize();
+    final view = WidgetsBinding.instance.platformDispatcher.views.first;
+    final content = view.physicalSize / view.devicePixelRatio;
+    _pcFrame = Size(math.max(0.0, win.width - content.width),
+        math.max(0.0, win.height - content.height));
+  }
+  final frame = _pcFrame!;
+  _pcMainMinParts[part] = Size(need.width + chrome.width + frame.width,
+      need.height + chrome.height + frame.height);
   await _pcApplyMainMin();
 }
 
@@ -334,5 +345,59 @@ class _PcMinWhileShownState extends State<PcMinWhileShown> {
               ro.size.height + widget.extra.height));
     });
     return widget.child;
+  }
+}
+
+/// The step the maximize button and a title-bar double-click go to next:
+/// maximised -> small -> medium -> maximised. Any size a drag left behind
+/// counts as medium's place in the cycle unless it is the minimum.
+enum PcWindowStep { small, medium, large }
+
+PcWindowStep pcNextWindowStep(
+    {required bool maximized, required Size current, required Size min}) {
+  if (maximized) return PcWindowStep.small;
+  final atMin = (current.width - min.width).abs() <= 2 &&
+      (current.height - min.height).abs() <= 2;
+  return atMin ? PcWindowStep.medium : PcWindowStep.large;
+}
+
+/// Medium: 65% of the work area, at least the minimum, at most the work area.
+Size pcMediumWindowSize(Size min, Size work) => Size(
+    (work.width * .65).clamp(math.min(min.width, work.width), work.width),
+    (work.height * .65).clamp(math.min(min.height, work.height), work.height));
+
+/// The home window's maximize button and title-bar double-click: steps to
+/// the next of the three sizes. Small and medium are centred on the
+/// monitor's work area; the minimum and the screen clamp still apply.
+Future<void> pcCycleWindowSize() async {
+  try {
+    if (await windowManager.isFullScreen()) return;
+    final maximized = await windowManager.isMaximized();
+    final frame = await windowManager.getBounds();
+    final work = await _workAreaFor(frame);
+    final applied = _pcMainMinApplied ?? frame.size;
+    final min = work == null
+        ? applied
+        : Size(math.min(applied.width, work.width),
+            math.min(applied.height, work.height));
+    final step = pcNextWindowStep(
+        maximized: maximized, current: frame.size, min: min);
+    if (step == PcWindowStep.large) {
+      await windowManager.maximize();
+      return;
+    }
+    if (maximized) await windowManager.unmaximize();
+    if (work == null) {
+      await windowManager.setSize(step == PcWindowStep.small ? min : frame.size);
+      await windowManager.center();
+      return;
+    }
+    final size = step == PcWindowStep.small
+        ? min
+        : pcMediumWindowSize(min, work.size);
+    await windowManager.setBounds(Rect.fromCenter(
+        center: work.center, width: size.width, height: size.height));
+  } catch (e) {
+    debugPrint('PC Always window size: $e');
   }
 }

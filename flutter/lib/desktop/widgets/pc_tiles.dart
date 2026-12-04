@@ -356,7 +356,7 @@ class _PcQuickTilesState extends State<PcQuickTiles> {
         _PcTile(
           small: widget.small,
           icon: Icons.add_rounded,
-          title: kPcCreateFavorite,
+          title: kPcCreateConnection,
           subtitle: 'Save a PC here for $kPcOneClick connect',
           onTap: _addPc,
         ),
@@ -392,8 +392,14 @@ class _PcQuickTilesState extends State<PcQuickTiles> {
 /// PC PIN prompt that follows starts with that "Remember" choice and pairs
 /// the PC; then the session window asks for its name (see pc_add_pc.dart).
 Future<void> pcAddPc(BuildContext context) async {
+  // Scaled with the home page (larger in a large window, see
+  // [PcScaledLayout]) and centred in the window, so it covers the code
+  // column evenly instead of a small box cutting through "Your code".
   final r = await showDialog<_PcAddResult>(
-      context: context, builder: (_) => const _PcAddDialog());
+      context: context,
+      builder: (ctx) => Transform.scale(
+          scale: PcScaledLayout.scaleFor(MediaQuery.sizeOf(ctx)),
+          child: const _PcAddDialog()));
   if (r == null || !context.mounted) return;
   await pcSetAddPending(r.id, r.remember);
   if (!context.mounted) return;
@@ -644,7 +650,7 @@ class _PcAddDialogState extends State<_PcAddDialog> {
       shape: RoundedRectangleBorder(
           side: BorderSide(color: PcColors.edge),
           borderRadius: BorderRadius.circular(16)),
-      title: Text(kPcCreateFavorite,
+      title: Text(kPcCreateConnection,
           style: TextStyle(
               fontFamily: kPcUiFont,
               fontWeight: FontWeight.w800,
@@ -656,9 +662,10 @@ class _PcAddDialogState extends State<_PcAddDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-                'Enter the code of the PC you want to connect to. Followed by '
-                'its PIN. Keep "Remember" checked and it\'s saved here for '
-                '$kPcOneClick connect in the future.',
+                'Enter the code of the PC you want to connect to. Then enter '
+                'that PC\'s PIN. Keep "Remember on this computer" checked and '
+                'it\'s saved here for $kPcOneClick access the next time you '
+                'use PC Always.',
                 style: TextStyle(
                     fontFamily: kPcUiFont,
                     fontSize: 13,
@@ -845,9 +852,26 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
       ];
     }
     final fg = pcTextOn(PcColors.bg);
-    // "Create One-Click Favorite" directly under the last tile, as wide as the
+    // "Create One-Click Connection" directly under the last tile, as wide as the
     // tiles (on its own when there are none yet).
-    final add = _PcAddFavTile(onTap: () => pcAddPc(context));
+    final add = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _PcAddFavTile(onTap: () => pcAddPc(context)),
+        // What the button is for: small and dim, directly under it.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 5, 4, 0),
+          child: Text(kPcCreateConnectionHint,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontFamily: kPcUiFont,
+                  fontSize: 11,
+                  height: 1.35,
+                  color: pcTextOn(PcColors.bg).withOpacity(.5))),
+        ),
+      ],
+    );
     if (favs.isEmpty) return SizedBox(width: widget.width, child: add);
     return SizedBox(
       width: widget.width,
@@ -890,7 +914,7 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
   }
 }
 
-/// The tile that starts "Create One-Click Favorite": the favourites' size and
+/// The tile that starts "Create One-Click Connection": the favourites' size and
 /// shape, with an accent outline, so it reads as part of the column.
 class _PcAddFavTile extends StatefulWidget {
   const _PcAddFavTile({required this.onTap});
@@ -933,7 +957,7 @@ class _PcAddFavTileState extends State<_PcAddFavTile> {
               Icon(Icons.add_rounded, size: 16, color: accent),
               const SizedBox(width: 7),
               Expanded(
-                child: Text(kPcCreateFavorite,
+                child: Text(kPcCreateConnection,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

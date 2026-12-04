@@ -22,7 +22,7 @@ import 'package:flutter_hbb/desktop/widgets/refresh_wrapper.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/native/win32.dart'
     if (dart.library.html) 'package:flutter_hbb/web/win32.dart'
-    show pcShowMainWindowMinimizedNoActivate;
+    show pcShowMainWindowNoActivate;
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
@@ -336,8 +336,9 @@ bool _isCmReadyToShow = false;
 
 showCmWindow({bool isStartup = false}) async {
   if (isStartup) {
-    // PC Always: starts in the taskbar, minimised, never shown on screen and
-    // never taking the focus. It comes forward only to ask for approval
+    // PC Always: shows in the bottom-right corner of the screen, without
+    // taking the focus, so the person at this PC sees who is connected and
+    // can press Disconnect. It comes to the front only to ask for approval
     // (see ServerModel._addTab).
     WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
         size: kConnectionManagerWindowSizeClosedChat, alwaysOnTop: false);
@@ -345,16 +346,16 @@ showCmWindow({bool isStartup = false}) async {
     bind.mainHideDock();
     // ensure initial window size to be changed
     await windowManager.setSizeAlignment(
-        kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
+        kConnectionManagerWindowSizeClosedChat, Alignment.bottomRight);
     await windowManager.setOpacity(1);
-    _pcCmToTaskbar();
+    _pcCmToCorner();
     _isCmReadyToShow = true;
   } else if (_isCmReadyToShow) {
     if (await windowManager.getOpacity() != 1) {
       await windowManager.setSizeAlignment(
-          kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
+          kConnectionManagerWindowSizeClosedChat, Alignment.bottomRight);
       await windowManager.setOpacity(1);
-      _pcCmToTaskbar();
+      _pcCmToCorner();
     }
     // Someone waiting for approval: then (only then) it comes forward.
     if (gFFI.serverModel.clients
@@ -364,11 +365,11 @@ showCmWindow({bool isStartup = false}) async {
   }
 }
 
-/// PC Always: the connection window into the taskbar, minimised, without
-/// showing it or taking the focus.
-void _pcCmToTaskbar() {
-  if (!(isWindows && pcShowMainWindowMinimizedNoActivate())) {
-    windowManager.minimize();
+/// PC Always: the connection window shown where it is (the bottom-right
+/// corner), without taking the focus.
+void _pcCmToCorner() {
+  if (!(isWindows && pcShowMainWindowNoActivate())) {
+    windowManager.show(inactive: true);
   }
 }
 

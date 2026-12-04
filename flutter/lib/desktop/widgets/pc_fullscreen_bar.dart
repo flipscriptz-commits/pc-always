@@ -91,8 +91,12 @@ Future<void> pcEnableFullscreenShortcut() async {
 Future<bool> _nativeFullscreen() async {
   try {
     if (stateGlobal.windowId < 0) return false;
-    return await WindowController.fromWindowId(stateGlobal.windowId)
-        .isFullScreen();
+    final wc = WindowController.fromWindowId(stateGlobal.windowId);
+    // Maximised counts too: session windows have no native frame, so a
+    // maximised one fills the work area like full screen. It need not cover
+    // 97% of the monitor as Windows reports it (a guest whose resolution
+    // differs from what the monitor list says).
+    return await wc.isFullScreen() || await wc.isMaximized();
   } catch (_) {
     return false;
   }
@@ -261,8 +265,8 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
     super.initState();
     _worker = ever(stateGlobal.fullscreen, (_) => _sync());
     // The window's own state, in case it differs from the app's flag.
-    // The window's own state and whether it covers its monitor, in case
-    // they differ from the app's flag.
+    // The window's own state (full screen or maximised) and whether it
+    // covers its monitor, in case they differ from the app's flag.
     _logDisplays('session window opened');
     _poll = Timer.periodic(const Duration(seconds: 1), (_) async {
       // This PC's display modes: logged only when they change.

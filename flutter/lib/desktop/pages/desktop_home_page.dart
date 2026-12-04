@@ -303,7 +303,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               onHelp: () => _showHelp.value = true,
             ),
           ),
-          Positioned(left: 0, right: 0, top: 0, child: buildPcHeader(context)),
+          Positioned(
+              left: 0, right: 0, top: 0, child: buildPcHeader(context, scale)),
           Obx(() => _showPeers.value
               ? const SizedBox.shrink()
               : const Positioned(
@@ -349,19 +350,29 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         : const SizedBox.shrink());
   }
 
-  Widget buildPcHeader(BuildContext context) {
+  Widget buildPcHeader(BuildContext context, double scale) {
     // The logo now sits in the bottom-right corner; only the gear stays on top,
     // just left of the window's minimize and close buttons.
-    // Centred in the title bar.
+    // Centred in the title bar. The home layout is scaled up in a large
+    // window but the title bar is not: the row is the title bar's height in
+    // the scaled layout, and the gear is scaled back to its normal size, so
+    // it sits fully inside the title bar at every size (its click area is
+    // the drawn gear).
+    const gear = 40.0;
     return Container(
-      height: kPcCaptionHeight,
-      padding: const EdgeInsets.fromLTRB(16, 0, kPcCaptionButtonsWidth + 4, 0),
+      height: kPcCaptionHeight / scale,
+      padding:
+          EdgeInsets.fromLTRB(16, 0, (kPcCaptionButtonsWidth + 4) / scale, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const Spacer(),
           if (!bind.isDisableSettings())
-            Obx(() => PcGearButton(
+            SizedBox(
+              width: gear / scale,
+              height: gear / scale,
+              child: FittedBox(
+                child: Obx(() => PcGearButton(
                   onSettings: DesktopTabPage.onAddSetting,
                   onRecent: () => _showPeers.value = true,
                   onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
@@ -369,6 +380,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                   onOpen: () => _showMenu.value = true,
                   open: _showMenu.value,
                 )),
+              ),
+            ),
         ],
       ),
     );
@@ -809,7 +822,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           await rustDeskWinManager.closeAllSubWindows();
           bind.mainGotoInstall();
         });
-      } else if (bind.mainIsInstalledLowerVersion()) {
+      } else if (bind.mainIsInstalledLowerVersion() &&
+          // PC Always: the EXE cannot upgrade an MSI install (a newer MSI
+          // does); the card would only lead to an error.
+          bind.mainGetCommonSync(key: 'pca-is-msi-installed') != 'true') {
         return buildInstallCard(
             "Status", "Your installation is lower version.", "Click to upgrade",
             () async {

@@ -23,8 +23,14 @@ const _kPendingMaxAge = Duration(minutes: 15);
 /// hyphen).
 const kPcOneClick = 'one⁠-⁠click';
 
-/// The button (and dialog) that saves a PC to Favorites; was "Add a PC".
-const kPcCreateFavorite = 'Create One-Click Favorite';
+/// The button (and dialog) that saves a PC to Favorites; was "Add a PC",
+/// then "Create One-Click Favorite".
+const kPcCreateConnection = 'Create One-Click Connection';
+
+/// The small line under that button in Favorites.
+const kPcCreateConnectionHint =
+    'If you connect to a specific computer often, create a $kPcOneClick '
+    'icon for it.';
 
 /// Notes that [id] is being added, with "Remember" [remember].
 Future<void> pcSetAddPending(String id, bool remember) async {

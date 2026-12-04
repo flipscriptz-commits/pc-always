@@ -21,6 +21,29 @@ const std::vector<std::string> parameters_white_list = {"--install", "--cm"};
 
 const wchar_t* getWindowClassName();
 
+// PC Always: whether [hwnd] belongs to a process running this same exe.
+// After the single-file EXE installs, the app it starts must not hand off to
+// the installer's own window (an unpacked copy elsewhere), which then closes:
+// the app would never show. Unknown means the same exe (the old behaviour).
+static bool PcIsSameExe(HWND hwnd) {
+  DWORD pid = 0;
+  ::GetWindowThreadProcessId(hwnd, &pid);
+  if (pid == 0) return true;
+  HANDLE process =
+      ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (process == NULL) return true;
+  wchar_t other[MAX_PATH * 2];
+  DWORD size = static_cast<DWORD>(std::size(other));
+  const BOOL ok = ::QueryFullProcessImageNameW(process, 0, other, &size);
+  ::CloseHandle(process);
+  if (!ok) return true;
+  wchar_t mine[MAX_PATH * 2];
+  const DWORD len =
+      ::GetModuleFileNameW(NULL, mine, static_cast<DWORD>(std::size(mine)));
+  if (len == 0 || len >= std::size(mine)) return true;
+  return ::CompareStringOrdinal(other, -1, mine, -1, TRUE) == CSTR_EQUAL;
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command)
 {
@@ -95,7 +118,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   // Uri links dispatch
   HWND hwnd = ::FindWindowW(getWindowClassName(), app_name.c_str());
-  if (hwnd != NULL) {
+  if (hwnd != NULL && PcIsSameExe(hwnd)) {
     // Allow multiple flutter instances when being executed by parameters
     // contained in whitelists.
     bool allow_multiple_instances = false;
