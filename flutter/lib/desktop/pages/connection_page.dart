@@ -945,7 +945,19 @@ class _ConnectionPageState extends State<ConnectionPage>
   }
 
   /// The code field: the digits, "(remote computer)" if [hint], the line.
+  /// A click anywhere in the box, hint and line included, focuses the field.
   Widget _buildPcCodeField(BuildContext context, {bool hint = false}) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => _idFocusNode.requestFocus(),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.text,
+        child: _buildPcCodeFieldBox(context, hint: hint),
+      ),
+    );
+  }
+
+  Widget _buildPcCodeFieldBox(BuildContext context, {bool hint = false}) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -975,9 +987,13 @@ class _ConnectionPageState extends State<ConnectionPage>
         ),
         if (hint)
           // Pulled up under the digits (the field has its own padding).
-          Transform.translate(
-              offset: Offset(0, widget.compact ? -6 : -9),
-              child: _buildPcRemoteHint())
+          // Clicks go through it to the field: it used to swallow them, so
+          // the lower part of the box did nothing.
+          IgnorePointer(
+            child: Transform.translate(
+                offset: Offset(0, widget.compact ? -6 : -9),
+                child: _buildPcRemoteHint()),
+          )
         else
           const SizedBox(height: 2),
         Obx(() => PcTaperedLine(

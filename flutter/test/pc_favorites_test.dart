@@ -11,6 +11,15 @@ void main() {
     expect(pcFavoritesWidth(700), 0);
   });
 
+  test('compact layout: same top-right column when wide enough, else hidden',
+      () {
+    // Beside the 290px compact column (a wide, short window).
+    expect(pcFavoritesWidth(900, column: 290), 240);
+    expect(pcFavoritesWidth(640, column: 290), 0);
+    // Shrinks smoothly instead of jumping somewhere else.
+    expect(pcFavoritesWidth(660, column: 290), closeTo(157, .01));
+  });
+
   test('"last used" line', () {
     final now = DateTime(2026, 12, 3, 15);
     expect(pcLastUsedText(null, now), 'Not used yet');

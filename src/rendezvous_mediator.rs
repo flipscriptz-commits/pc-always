@@ -421,6 +421,13 @@ impl RendezvousMediator {
             host_prefix: Self::get_host_prefix(&host),
             keep_alive: crate::DEFAULT_KEEP_ALIVE,
         };
+        // PC Always: send this PC's key to the relay again every time the
+        // mediator starts (service start, restart, reconnect), as the TCP path
+        // already does. Without this a key the relay once stored wrongly was
+        // never corrected: "key confirmed" persisted in the config, so only
+        // RegisterPeer (no key) was sent and other PCs got "identity changed".
+        // The key itself is unchanged, so the PC keeps its identity.
+        Config::set_host_key_confirmed(&rz.host_prefix, false);
 
         let mut timer = crate::rustdesk_interval(interval(crate::TIMER_OUT));
         const MIN_REG_TIMEOUT: i64 = 3_000;

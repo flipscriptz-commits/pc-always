@@ -671,9 +671,14 @@ fn configure_self_recovery() {
         action_type: ServiceActionType::Restart,
         delay: Duration::from_secs(secs),
     };
+    // Windows refuses restart actions (ERROR_ACCESS_DENIED) unless the handle
+    // also has SERVICE_START, so CHANGE_CONFIG alone always failed here.
     let result = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
         .and_then(|manager| {
-            manager.open_service(crate::get_app_name(), ServiceAccess::CHANGE_CONFIG)
+            manager.open_service(
+                crate::get_app_name(),
+                ServiceAccess::CHANGE_CONFIG | ServiceAccess::START,
+            )
         })
         .and_then(|service| {
             service.update_failure_actions(ServiceFailureActions {
@@ -686,7 +691,9 @@ fn configure_self_recovery() {
         });
     match result {
         Ok(()) => log::info!("PC Always: service restarts itself after a crash"),
-        Err(e) => log::warn!("PC Always: could not set the service's restart-on-crash: {e:?}"),
+        Err(e) => log::error!(
+            "PC Always: could not set the service's restart-on-crash: {e:?}"
+        ),
     }
 }
 
@@ -3484,6 +3491,46 @@ pub fn try_lock_tray_single_instance() -> bool {
 /// PC Always: stops the service without removing it. It stays registered and
 /// set to start with Windows, so "Start" (or a restart of the PC) brings it
 /// back. Returns `true` on failure or cancellation (UAC).
+/// PC Always: tray "Quit". Ends this user's PC Always app processes in this
+/// session (home window and session windows), then the caller ends the tray.
+/// Never touches the service (`--service`), its `--server`, or the connection
+/// manager (`--cm`), so the PC stays reachable. A process whose command line
+/// cannot be read (another user's, or SYSTEM's) is left alone.
+pub fn quit_app_keep_service() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(name) = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {
+        return;
+    };
+    let Some(my_session) = get_current_process_session_id() else {
+        return;
+    };
+    let me = std::process::id();
+    let system = System::new_all();
+    for (pid, process) in system.processes() {
+        if pid.as_u32() == me || process.name().to_lowercase() != name {
+            continue;
+        }
+        let cmd = process.cmd();
+        if cmd.is_empty() {
+            continue;
+        }
+        let first = cmd.get(1).map(|a| a.to_lowercase()).unwrap_or_default();
+        if ["--service", "--server", "--cm", "--tray"].contains(&first.as_str()) {
+            continue;
+        }
+        let mut sid = 0;
+        if unsafe { ProcessIdToSessionId(pid.as_u32(), &mut sid) } != TRUE || sid != my_session {
+            continue;
+        }
+        log::info!("PC Always: tray Quit ends app process {pid} ({first:?})");
+        if !process.kill() {
+            log::warn!("PC Always: could not end app process {pid}");
+        }
+    }
+}
+
 pub fn stop_service_keep_registration() -> bool {
     log::info!("Stopping the service (it stays installed)...");
     let cmds = format!("chcp 65001\r\nsc stop {}\r\n", crate::get_app_name());

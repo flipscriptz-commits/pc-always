@@ -16,11 +16,17 @@
 				     back instead. Auto-start: it also starts with Windows.
 				     Shown as "PC Always" in services.msc; the service name stays
 				     $(var.Product) so existing installs still upgrade. Restart after a
-				     crash (5 s, 5 s, then 30 s) is set by the service itself each time it
-				     starts, the first time right after this install starts it. -->
+				     crash (5 s, 5 s, then 30 s; count reset after a day) is set here by
+				     Windows Installer and again by the service itself each time it starts. -->
 				<ServiceInstall Id="AppService" Name="$(var.Product)" DisplayName="PC Always"
 					Description="Lets your PC Always USB stick connect to this PC."
-					Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="--service" Vital="yes" />
+					Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="--service" Vital="yes">
+					<ServiceConfigFailureActions OnInstall="yes" OnReinstall="yes" ResetPeriod="86400">
+						<Failure Action="restart" Delay="5000" />
+						<Failure Action="restart" Delay="5000" />
+						<Failure Action="restart" Delay="30000" />
+					</ServiceConfigFailureActions>
+				</ServiceInstall>
 				<ServiceControl Id="AppServiceControl" Name="$(var.Product)"
 					Start="install" Stop="both" Remove="uninstall" Wait="yes" />
 			</Component>

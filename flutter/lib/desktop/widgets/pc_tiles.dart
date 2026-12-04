@@ -745,10 +745,11 @@ class _PcAddDialogState extends State<_PcAddDialog> {
 const kPcMaxFavorites = 5;
 
 /// Width of the Favorites column for a home layout of [width], or 0 when the
-/// window is too narrow for it next to the centred code field (360px).
-double pcFavoritesWidth(double width) {
-  final room = (width - 360) / 2 - 28;
-  if (room < 170) return 0;
+/// window is too narrow for it next to the centred code column ([column]
+/// wide: 360px in the full layout, 290px in the compact one).
+double pcFavoritesWidth(double width, {double column = 360}) {
+  final room = (width - column) / 2 - 28;
+  if (room < 150) return 0;
   return room > 240 ? 240 : room;
 }
 

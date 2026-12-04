@@ -269,19 +269,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           // "★ Favorites": a narrow column on the right, starting just under
           // the gear (never over it); the gear panel covers it while open.
           // Hidden when the window is too narrow next to the code field.
-          Obx(() {
-            final w = pcFavoritesWidth(constraints.maxWidth);
-            return _showPeers.value || _showMenu.value || w == 0
-                ? const SizedBox.shrink()
-                : Positioned(
-                    right: 14,
-                    top: kPcCaptionHeight + 10,
-                    bottom: 12,
-                    child: Align(
-                        alignment: Alignment.topRight,
-                        child: SingleChildScrollView(
-                            child: PcFavoritesColumn(width: w))));
-          }),
+          buildPcFavorites(constraints, column: 360, bottom: 12),
           buildPcSideMenu(context, constraints, compact: false),
           buildPcHelpView(),
           buildPcPinSetup(),
@@ -289,6 +277,26 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         ],
       ),
     );
+  }
+
+  /// "★ Favorites" anchored top-right just under the title bar, in the full
+  /// and compact layouts alike. Its width follows the room beside the centred
+  /// code column ([column] wide); hidden when there is too little.
+  Widget buildPcFavorites(BoxConstraints constraints,
+      {required double column, required double bottom}) {
+    return Obx(() {
+      final w = pcFavoritesWidth(constraints.maxWidth, column: column);
+      return _showPeers.value || _showMenu.value || w == 0
+          ? const SizedBox.shrink()
+          : Positioned(
+              right: 14,
+              top: kPcCaptionHeight + 10,
+              bottom: bottom,
+              child: Align(
+                  alignment: Alignment.topRight,
+                  child: SingleChildScrollView(
+                      child: PcFavoritesColumn(width: w))));
+    });
   }
 
   Widget buildPcHelpView() {
@@ -302,9 +310,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// a status dot and a small gear along the bottom.
   Widget buildPcCompactHome(BuildContext context, BoxConstraints constraints) {
     final bar = pcIsBar(constraints);
-    // Tiles sit above the bottom bar when the window is tall enough.
-    final tiles = constraints.maxHeight >= 380;
-    final artBottom = kPcCompactBottomBar + (tiles ? 6 + 48 + 4 : 4);
+    final artBottom = kPcCompactBottomBar + 4;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -356,20 +362,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             onHelp: () => _showHelp.value = true,
           ),
         ),
-        // Tiles above the bottom bar when there is room (not in the bar).
-        if (tiles)
-          Obx(() => _showPeers.value
-              ? const SizedBox.shrink()
-              : Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: kPcCompactBottomBar + 6,
-                  child: const Align(
-                      alignment: Alignment.centerRight,
-                      child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: PcQuickTiles(small: true))),
-                )),
+        // Favorites in the same place as in the full layout (top-right,
+        // under the title bar), so they never jump when the window is resized;
+        // hidden when there is no room beside the code field.
+        if (!bar)
+          buildPcFavorites(constraints,
+              column: 290, bottom: kPcCompactBottomBar + 6),
         Obx(() => _showPeers.value
             ? const SizedBox.shrink()
             : Positioned(
@@ -377,9 +375,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 right: 10,
                 bottom: 6,
                 height: kPcCompactBottomBar - 6,
+                // The gear keeps its place at the right edge at every size:
+                // a long status (red reason, "Start service", "Not
+                // encrypted") shrinks instead of pushing it out of the window.
                 child: Row(
                   children: [
-                    const PcStatusCorner(small: true),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: const PcStatusCorner(small: true),
+                      ),
+                    ),
                     if (pcIsBar(constraints))
                       const Expanded(child: Center(child: PcOwnCode()))
                     else
