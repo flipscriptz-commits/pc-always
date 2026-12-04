@@ -3,6 +3,8 @@
     <Fragment>
         <?include ../Includes.wxi?>
         <UI>
+            <TextStyle Id="PcPinLabel" FaceName="Segoe UI" Size="11" Bold="yes" Red="0" Green="0" Blue="0" />
+            <TextStyle Id="PcPinBox" FaceName="Segoe UI" Size="14" Bold="yes" />
             <Dialog Id="PinDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
                 <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
                 <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
@@ -18,13 +20,14 @@
 
                 <Control Id="Intro" Type="Text" X="20" Y="58" Width="330" Height="26" NoPrefix="yes" Text="Pick a 6-digit PC PIN for $(var.DisplayName). You type it once on each PC or USB stick you connect from." />
 
-                <Control Id="PinLabel" Type="Text" X="20" Y="96" Width="80" Height="15" NoPrefix="yes" Text="PC PIN:" />
-                <Control Id="Pin" Type="Edit" X="105" Y="94" Width="70" Height="18" Property="PCALWAYS_PIN" Password="yes" Text="{6}" />
+                <!-- Bigger PIN boxes and bigger, bold labels (PcPinLabel, PcPinBox below). -->
+                <Control Id="PinLabel" Type="Text" X="20" Y="94" Width="110" Height="18" NoPrefix="yes" Text="{\PcPinLabel}PC PIN:" />
+                <Control Id="Pin" Type="Edit" X="135" Y="90" Width="110" Height="24" Property="PCALWAYS_PIN" Password="yes" Text="{\PcPinBox}{6}" />
 
-                <Control Id="Pin2Label" Type="Text" X="20" Y="122" Width="80" Height="15" NoPrefix="yes" Text="Type it again:" />
-                <Control Id="Pin2" Type="Edit" X="105" Y="120" Width="70" Height="18" Property="PCALWAYS_PIN2" Password="yes" Text="{6}" />
+                <Control Id="Pin2Label" Type="Text" X="20" Y="128" Width="110" Height="18" NoPrefix="yes" Text="{\PcPinLabel}Type it again:" />
+                <Control Id="Pin2" Type="Edit" X="135" Y="124" Width="110" Height="24" Property="PCALWAYS_PIN2" Password="yes" Text="{\PcPinBox}{6}" />
 
-                <Control Id="UpgradeNote" Type="Text" X="20" Y="152" Width="330" Height="26" NoPrefix="yes" Hidden="yes" ShowCondition="PCALWAYS_IS_UPGRADE" Text="Upgrading? Leave both boxes empty to keep the current PC PIN." />
+                <Control Id="UpgradeNote" Type="Text" X="20" Y="160" Width="330" Height="26" NoPrefix="yes" Hidden="yes" ShowCondition="PCALWAYS_IS_UPGRADE" Text="Upgrading? Leave both boxes empty to keep the current PC PIN." />
             </Dialog>
 
             <Dialog Id="PinErrorDlg" Width="260" Height="85" Title="!(loc.InstallDirDlg_Title)">

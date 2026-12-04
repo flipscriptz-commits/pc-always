@@ -99,6 +99,12 @@ pub fn core_main() -> Option<CoreMainAction> {
                 _is_quick_support = true;
             } else if arg == "--no-server" {
                 no_server = true;
+            } else if arg == "--demo-favorites" {
+                // PC Always: hidden demo Favorites for marketing screenshots.
+                // Debug builds only: a release build ignores the flag.
+                #[cfg(debug_assertions)]
+                crate::pc_always::DEMO_FAVORITES
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
             } else {
                 args.push(arg);
             }
@@ -146,6 +152,16 @@ pub fn core_main() -> Option<CoreMainAction> {
         return core_main_invoke_new_connection(std::env::args()).map(CoreMainAction::StartUi);
     }
     let click_setup = cfg!(windows) && args.is_empty() && crate::common::is_setup(&arg_exe);
+    // PC Always: the setup EXE run on a normal PC (not the USB stick) where PC
+    // Always is not installed yet offers to install it, whatever the file is
+    // called. "Run without install" there restarts with --noinstall.
+    #[cfg(windows)]
+    let click_setup = click_setup
+        || crate::pc_always::should_offer_install(
+            args.is_empty(),
+            crate::pca_stick::is_stick(),
+            crate::platform::is_installed(),
+        );
     if click_setup && !config::is_disable_installation() {
         args.push("--install".to_owned());
         flutter_args.push("--install".to_string());
@@ -785,7 +801,7 @@ fn import_config(path: &str) {
     let path2 = std::path::Path::new(&path2);
     let path = std::path::Path::new(path);
     log::info!("import config from {:?} and {:?}", path, path2);
-    let config: Config = load_path(path.into());
+    let mut config: Config = load_path(path.into());
     if config.is_empty() {
         log::info!("Empty source config, skipped");
         return;
@@ -793,6 +809,11 @@ fn import_config(path: &str) {
     if get_modified_time(&path) > get_modified_time(&Config::file())
         && get_modified_time(&path) < get_exe_time()
     {
+        // PC Always: a reinstall keeps the service's code and key pair.
+        let existing: Config = load_path(Config::file());
+        if config.keep_identity_from(&existing) {
+            log::info!("PC Always: kept this PC's code and key pair");
+        }
         if store_path(Config::file(), config).is_err() {
             log::info!("config written");
         }

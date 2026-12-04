@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
@@ -123,6 +124,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         ? Positioned.fill(
             child: PcStickGate(onUnlocked: () {
               _stickLocked.value = false;
+              pcMaybeFinishSetup(context);
               // Saved PCs can be read now.
               bind.mainLoadRecentPeers();
             }),
@@ -214,6 +216,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         children: [
           const Positioned.fill(child: PcNetworkBackground()),
           const Positioned.fill(child: PcWindowDragArea()),
+          // The title bar's colour; the strip itself is not scaled.
+          Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: kPcCaptionHeight / scale,
+              child: const PcTitleBarBackground()),
           // The key art, left of the code field and the install card (not
           // behind the PC list); kept above the status bar and the tiles.
           Obx(() => _showPeers.value
@@ -221,6 +230,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               : const Positioned.fill(
                   child: PcKeyArt(
                       columnWidth: 420, top: kPcCaptionHeight + 4, bottom: 78))),
+          // A faint beam from under the title bar down to the code field.
+          Positioned(
+              left: 0,
+              right: 0,
+              top: kPcCaptionHeight / scale,
+              height: math.max(
+                  0, constraints.maxHeight / 2 - 60 - kPcCaptionHeight / scale),
+              child: const PcLightBeam()),
           // Ambient glow, centred just above the code field.
           Positioned.fill(
             child: Center(
@@ -243,19 +260,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           Obx(() => _showPeers.value
               ? const SizedBox.shrink()
               : const Positioned(left: 18, bottom: 16, child: PcStatusCorner())),
-          // Shortcut tiles for the most-used PCs (the only logo is the small
-          // one in the window's top strip).
-          Obx(() => _showPeers.value
-              ? const SizedBox.shrink()
-              // Kept clear of the status bar: shrinks to fit, never cut off.
-              : const Positioned(
-                  left: 240,
-                  right: 14,
-                  bottom: 12,
-                  child: Align(
-                      alignment: Alignment.centerRight,
-                      child: FittedBox(
-                          fit: BoxFit.scaleDown, child: PcQuickTiles())))),
+          // "★ Favorites": a narrow column on the right, starting just under
+          // the gear (never over it); the gear panel covers it while open.
+          // Hidden when the window is too narrow next to the code field.
+          Obx(() {
+            final w = pcFavoritesWidth(constraints.maxWidth);
+            return _showPeers.value || _showMenu.value || w == 0
+                ? const SizedBox.shrink()
+                : Positioned(
+                    right: 14,
+                    top: kPcCaptionHeight + 10,
+                    bottom: 12,
+                    child: Align(
+                        alignment: Alignment.topRight,
+                        child: SingleChildScrollView(
+                            child: PcFavoritesColumn(width: w))));
+          }),
           buildPcSideMenu(context, constraints, compact: false),
           buildPcHelpView(),
           buildPcPinSetup(),
@@ -284,6 +304,20 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       children: [
         const Positioned.fill(child: PcNetworkBackground()),
         const Positioned.fill(child: PcWindowDragArea()),
+        const Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: kPcCaptionHeight,
+            child: PcTitleBarBackground()),
+        if (!bar)
+          Positioned(
+              left: 0,
+              right: 0,
+              top: kPcCaptionHeight,
+              height: math.max(0,
+                  (constraints.maxHeight - kPcCompactBottomBar) / 2 - 50 - kPcCaptionHeight),
+              child: const PcLightBeam()),
         // The key art, scaled to the window: left of the code field, or in
         // the bar window left of the field row (which makes room for it).
         // Kept above the bottom bar and the tiles.
@@ -363,8 +397,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget buildPcHeader(BuildContext context) {
     // The logo now sits in the bottom-right corner; only the gear stays on top,
     // just left of the window's minimize and close buttons.
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, kPcCaptionButtonsWidth + 4, 0),
+    // Centred in the title bar.
+    return Container(
+      height: kPcCaptionHeight,
+      padding: const EdgeInsets.fromLTRB(16, 0, kPcCaptionButtonsWidth + 4, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -395,6 +431,27 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // PC Always: a home PC with no recovery code yet (set up before
+          // Phase 3, or installed from the MSI) has Stick-only mode off.
+          ValueListenableBuilder<String>(
+            valueListenable: pcStickOnlyState,
+            builder: (context, state, _) => state == 'needs-setup' &&
+                    pcHasPairedDevices()
+                ? Center(
+                    child: TextButton.icon(
+                      onPressed: () => showPcStickOnly(context),
+                      icon: Icon(Icons.verified_user_outlined,
+                          size: 16, color: PcColors.accent),
+                      label: Text(kPcFinishSetupNote,
+                          style: TextStyle(
+                              fontFamily: kPcUiFont,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: PcColors.accent)),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
           buildPresetPasswordWarning(),
           FutureBuilder<Widget>(
             future: Future.value(
@@ -1103,7 +1160,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       _watchRoom(shown);
     }
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
-      if (_pinCheckTick++ % 3 == 0) _checkPcPin();
+      if (_pinCheckTick++ % 3 == 0) {
+        _checkPcPin();
+        if (pcHasPairedDevices()) pcRefreshStickOnly();
+      }
       await gFFI.serverModel.fetchID();
       final error = await bind.mainGetError();
       if (systemError != error) {

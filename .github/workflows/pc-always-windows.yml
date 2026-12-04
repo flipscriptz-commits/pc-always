@@ -244,6 +244,9 @@ jobs:
           Select-String -Path flutter/pubspec.yaml -Pattern '^version:'
           $info = "// Written by CI.`nconst kPcBuildNumber = '$n';`nconst kPcCommit = '$sha';`n"
           Set-Content -Path flutter/lib/pc_build_info.dart -Value $info -Encoding utf8 -NoNewline
+          # The Rust side logs the same build and commit (see pc_always::BUILD).
+          "PCA_BUILD=$n" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PCA_COMMIT=$sha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Get-Content flutter/lib/pc_build_info.dart
 
       - name: Build PC Always

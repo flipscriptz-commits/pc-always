@@ -8,6 +8,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
@@ -24,6 +25,8 @@ const kPcOneClick = 'one⁠-⁠click';
 
 /// Notes that [id] is being added, with "Remember" [remember].
 Future<void> pcSetAddPending(String id, bool remember) async {
+  // Added again on purpose: back in Favorites if it was removed.
+  pcRestoreFavorite(id);
   await bind.mainSetLocalOption(
       key: _kPendingKey,
       value: json.encode({

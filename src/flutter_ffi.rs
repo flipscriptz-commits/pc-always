@@ -2803,8 +2803,24 @@ fn pca_common(key: &str) -> Option<String> {
             pca_stick::set_pending_recovery(&id, code);
             return Some(format!("ok:{}", id));
         }
+        if key == "pca-finish-pending" {
+            return Some(pca_stick::finish_pending().to_string());
+        }
+        if key == "pca-finish-start" {
+            return Some(pca_stick::start_finish_setup());
+        }
+        if key == "pca-home-installed" {
+            #[cfg(windows)]
+            return Some(crate::platform::is_installed().to_string());
+        }
+        if let Some(pin) = key.strip_prefix("pca-finish-setup:") {
+            #[cfg(windows)]
+            return Some(crate::pc_always::start_finish_from_home(pin));
+            #[cfg(not(windows))]
+            return Some(format!("error:windows only{}", &pin[..0]));
+        }
         if key == "pca-stick-only" {
-            return Some(pca_ipc_get("pca-stick-only").unwrap_or_else(|| "true".to_owned()));
+            return Some(pca_ipc_get("pca-stick-only").unwrap_or_else(|| "unknown".to_owned()));
         }
         if let Some(args) = key.strip_prefix("pca-stick-only-set:") {
             // "<on|off>|<PC PIN>"
@@ -2911,6 +2927,30 @@ pub fn main_get_common(key: String) -> String {
 
 pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
     // PC Always: running from a USB stick (portable, client-only).
+    // PC Always: Favorites data, sealed in the vault (Passcode-locked on a
+    // stick), and the ids of the paired PCs.
+    if key == "pca-fav-meta" {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        return SyncReturn(crate::pca_stick::fav_meta());
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        return SyncReturn("{}".to_owned());
+    }
+    if key == "pca-paired-ids" {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        return SyncReturn(serde_json::to_string(&crate::pca_stick::paired_ids()).unwrap_or_default());
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        return SyncReturn("[]".to_owned());
+    }
+    if key == "pca-demo-favorites" {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        return SyncReturn(
+            crate::pc_always::DEMO_FAVORITES
+                .load(std::sync::atomic::Ordering::Relaxed)
+                .to_string(),
+        );
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        return SyncReturn("false".to_owned());
+    }
     if key == "pca-portable" {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         return SyncReturn(crate::pca_stick::is_stick().to_string());
@@ -2960,6 +3000,21 @@ pub fn main_set_common(_key: String, _value: String) {
     // PC Always: a session window tells whether it is full screen
     // ("<session id>|1" or "<session id>|0"), for the always-on exit shortcut.
     // PC Always: a "PC Always:" line from Flutter for pca-debug.log.
+    // PC Always: the main window's frame colour (Windows 11), "RRGGBB".
+    if _key == "pca-frame-color" {
+        #[cfg(windows)]
+        if let Ok(rgb) = u32::from_str_radix(&_value, 16) {
+            crate::pc_always::set_main_frame_color(rgb);
+        }
+        return;
+    }
+    if _key == "pca-fav-meta" {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if !crate::pca_stick::set_fav_meta(&_value) {
+            log::warn!("PC Always: Favorites data not saved (locked?)");
+        }
+        return;
+    }
     if _key == "pca-log" {
         crate::common::pca_debug_log(&_value);
         return;

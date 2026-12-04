@@ -16,7 +16,6 @@ import 'package:flutter_hbb/desktop/widgets/material_mod_popup_menu.dart'
     as mod_menu;
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import 'package:bot_toast/bot_toast.dart';
 
@@ -182,11 +181,28 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
                 icon,
                 Tooltip(
                   message: '$msgConn\n$msgFingerprint',
-                  child: SvgPicture.asset(
-                    'assets/${connectionType.secure.value}${connectionType.direct.value}.svg',
-                    width: themeConf.iconSize,
-                    height: themeConf.iconSize,
-                  ).paddingOnly(right: 5),
+                  // PC Always: "Encrypted" with a green padlock only when the
+                  // home PC's identity was verified and the session is
+                  // end-to-end encrypted; a clear red warning otherwise.
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(
+                        secure
+                            ? Icons.lock_rounded
+                            : Icons.warning_amber_rounded,
+                        size: 15,
+                        color: secure
+                            ? const Color(0xFF2FBF71)
+                            : const Color(0xFFE5484D)),
+                    const SizedBox(width: 3),
+                    Text(secure ? 'Encrypted' : 'NOT encrypted',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight:
+                                secure ? FontWeight.w500 : FontWeight.w800,
+                            color: secure
+                                ? const Color(0xFF2FBF71)
+                                : const Color(0xFFE5484D))),
+                  ]).paddingOnly(right: 8),
                 ),
                 label,
                 unreadMessageCountBuilder(UnreadChatCountState.find(key))

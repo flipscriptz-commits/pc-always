@@ -95,8 +95,11 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
       children: [
         Text(label,
             style: TextStyle(
-                fontFamily: kPcUiFont, fontSize: 13, color: PcColors.soft)),
-        const SizedBox(height: 6),
+                fontFamily: kPcUiFont,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                color: PcColors.strong)),
+        const SizedBox(height: 7),
         TextField(
           controller: c,
           obscureText: !_shown.contains(c),
@@ -109,9 +112,9 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
           onSubmitted: (_) => last ? _save() : null,
           style: TextStyle(
               fontFamily: kPcCodeFont,
-              fontSize: 24,
+              fontSize: 30,
               fontWeight: FontWeight.w600,
-              letterSpacing: 24 * .3,
+              letterSpacing: 30 * .3,
               color: PcColors.strong),
           decoration: pcEyeDecoration(
               shown: _shown.contains(c),
@@ -121,7 +124,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
             counterText: '',
             filled: true,
             fillColor: PcColors.input,
-            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            contentPadding: const EdgeInsets.symmetric(vertical: 16),
             enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide(color: PcColors.edge)),
@@ -142,7 +145,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: SizedBox(
-            width: 320,
+            width: 360,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,

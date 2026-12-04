@@ -1038,7 +1038,7 @@ async fn handle(data: Data, stream: &mut Connection) {
                 } else if name == "pca-paired-devices" {
                     value = Some(crate::server::pairing::list_json());
                 } else if name == "pca-stick-only" {
-                    value = Some(crate::server::pairing::stick_only().to_string());
+                    value = Some(crate::server::pairing::current_stick_only_state().to_owned());
 
                 } else {
                     value = None;
@@ -1110,10 +1110,15 @@ async fn handle(data: Data, stream: &mut Connection) {
                 } else if name == "pca-paired-remove" {
                     // A paired id, or "*" for all.
                     crate::server::pairing::remove(&value);
-                } else if name == "pca-setup-finish" || name == "pca-stick-only" {
+                } else if name == "pca-setup-finish"
+                    || name == "pca-stick-only"
+                    || name == "pca-finish-open"
+                {
                     // PC Always: replies go back on the same pipe.
                     let reply = if name == "pca-setup-finish" {
                         crate::pc_always::setup_finish(&value).await
+                    } else if name == "pca-finish-open" {
+                        crate::pc_always::finish_open(&value)
                     } else {
                         crate::pc_always::set_stick_only_from_ipc(&value)
                     };

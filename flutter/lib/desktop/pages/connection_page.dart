@@ -296,9 +296,20 @@ class _ConnectionPageState extends State<ConnectionPage>
     super.dispose();
   }
 
+  /// PC Always: the code field starts empty every time the window opens
+  /// (shown from the tray or closed to it); it never keeps the last code.
+  void _pcClearCodeField() {
+    if (widget.belowConnect == null || !mounted) return;
+    _idController.clear();
+    _idEditingController.clear();
+  }
+
   @override
   void onWindowEvent(String eventName) {
     super.onWindowEvent(eventName);
+    if (eventName == 'show' || eventName == 'hide' || eventName == 'close') {
+      _pcClearCodeField();
+    }
     if (eventName == 'minimize') {
       isWindowMinimized = true;
     } else if (eventName == 'maximize' || eventName == 'restore') {
@@ -781,8 +792,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                 // Same height as the code line below, so the field and the
                 // Connect button stay exactly centred.
                 const SizedBox(height: 10 + PcOwnCode.height),
-                _buildPcCodeField(context),
-                _buildPcRemoteHint(),
+                _buildPcCodeField(context, hint: true),
                 const SizedBox(height: 8),
                 PcConnectButton(onPressed: () => onConnect()),
                 const SizedBox(height: 10),
@@ -867,8 +877,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                                   // Balances the hint, so the field stays
                                   // level with Connect.
                                   const SizedBox(height: _kPcRemoteHintHeight),
-                                  _buildPcCodeField(context),
-                                  _buildPcRemoteHint(),
+                                  _buildPcCodeField(context, hint: true),
                                 ],
                               )
                             : _buildPcCodeField(context);
@@ -899,8 +908,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                   // Same height as this PC's code below, so the field and
                   // Connect stay centred.
                   const SizedBox(height: 8 + PcOwnCode.height),
-                  _buildPcCodeField(context),
-                  _buildPcRemoteHint(),
+                  _buildPcCodeField(context, hint: true),
                   const SizedBox(height: 12),
                   PcConnectButton(onPressed: () => onConnect(), compact: true),
                   const SizedBox(height: 8),
@@ -915,26 +923,28 @@ class _ConnectionPageState extends State<ConnectionPage>
     );
   }
 
-  /// Small, dim "(remote computer)" under the code field: the code to type
-  /// is the other PC's.
+  /// "(remote computer)" right under the code digits, above the line: the
+  /// code to type is the other PC's.
   Widget _buildPcRemoteHint() {
     return SizedBox(
       height: _kPcRemoteHintHeight,
       child: Align(
-        alignment: Alignment.bottomCenter,
+        alignment: Alignment.topCenter,
         child: Text('(remote computer)',
             maxLines: 1,
             overflow: TextOverflow.fade,
             softWrap: false,
             style: TextStyle(
                 fontFamily: kPcUiFont,
-                fontSize: widget.compact ? 10.5 : 11.5,
-                color: PcColors.muted)),
+                fontSize: widget.compact ? 12.5 : 14,
+                fontWeight: FontWeight.w500,
+                color: PcColors.soft)),
       ),
     );
   }
 
-  Widget _buildPcCodeField(BuildContext context) {
+  /// The code field: the digits, "(remote computer)" if [hint], the line.
+  Widget _buildPcCodeField(BuildContext context, {bool hint = false}) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -945,7 +955,13 @@ class _ConnectionPageState extends State<ConnectionPage>
             Positioned.fill(child: _buildPcFieldOverlay()),
           ],
         ),
-        const SizedBox(height: 2),
+        if (hint)
+          // Pulled up under the digits (the field has its own padding).
+          Transform.translate(
+              offset: Offset(0, widget.compact ? -6 : -9),
+              child: _buildPcRemoteHint())
+        else
+          const SizedBox(height: 2),
         Obx(() => PcTaperedLine(
               focused: _idInputFocused.value,
               shimmer: !widget.compact,
@@ -1030,4 +1046,4 @@ class _ConnectionPageState extends State<ConnectionPage>
 }
 
 /// Height of the "(remote computer)" line under the code field.
-const double _kPcRemoteHintHeight = 18;
+const double _kPcRemoteHintHeight = 20;

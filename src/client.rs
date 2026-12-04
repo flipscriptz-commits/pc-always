@@ -1758,11 +1758,11 @@ impl Client {
                             if is_webrtc {
                                 bail!("WebRTC peer identity could not be verified (refusing unbound channel)");
                             }
-                            // fall back to non-secure connection in case pk mismatch
-                            log::info!("pk mismatch, fall back to non-secure");
-                            let mut msg_out = Message::new();
-                            msg_out.set_public_key(PublicKey::new());
-                            conn.send(&msg_out).await?;
+                            // PC Always: never fall back to an unencrypted
+                            // connection. The key this PC presented is not the
+                            // one the relay vouches for under its code.
+                            log::warn!("pk mismatch: refusing a non-secure connection");
+                            bail!("{}", PCA_IDENTITY_CHANGED);
                         }
                     } else {
                         if is_webrtc {
@@ -4548,6 +4548,10 @@ lazy_static::lazy_static! {
 
 // ---------------------------------------------------------------------------
 // PC Always: pairing keys and the PC PIN prompt.
+
+/// Shown when a home PC's identity (its key) is not the one the relay knows
+/// for its code. PC Always then does not connect at all.
+pub const PCA_IDENTITY_CHANGED: &str = "This home PC's identity changed, so PC Always did not connect. If PC Always was just reinstalled on it, wait a minute and try again. If not, someone may be pretending to be your home PC.";
 
 /// The saved pairing key for this home PC (USB stick or installed copy).
 pub fn pca_key_for(peer_id: &str) -> Option<Vec<u8>> {

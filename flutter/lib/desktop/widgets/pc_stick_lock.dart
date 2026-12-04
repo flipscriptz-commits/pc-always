@@ -144,8 +144,7 @@ class _PcStickGateState extends State<PcStickGate> {
     if (_state == 'setup' || _state == 'locked') child = PcRoomy(child: child);
     return Container(
       color: PcColors.bg,
-      child: Center(
-          child: pcScrollNoBar(context, SingleChildScrollView(child: child))),
+      child: pcCentredScroll(child),
     );
   }
 }

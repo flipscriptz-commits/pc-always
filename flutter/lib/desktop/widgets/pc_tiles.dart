@@ -14,46 +14,251 @@ import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_add_pc.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 
-const _kUseCountsKey = 'pca-use-counts';
 const kPcMaxTiles = 3;
 
-Map<String, int> _useCounts() {
-  try {
-    final m = json.decode(bind.mainGetLocalOption(key: _kUseCountsKey));
-    if (m is Map) {
-      return m.map((k, v) => MapEntry('$k', int.tryParse('$v') ?? 0));
-    }
-  } catch (_) {}
-  return {};
+// Favorites data: use counts, last used and the PCs removed from Favorites.
+// Kept sealed in the pairing-key vault (see fav_meta in pca_stick.rs), so on
+// a USB stick it is locked by the Passcode like the keys and saved PCs.
+// Builds before this kept counts in plain local options: moved in once.
+
+const _kOldUseCountsKey = 'pca-use-counts';
+const _kOldLastUsedKey = 'pca-last-used';
+
+class _FavMeta {
+  Map<String, int> counts = {};
+  Map<String, int> last = {};
+  Set<String> removed = {};
+
+  Map<String, dynamic> toJson() => {
+        'counts': counts,
+        'last': last,
+        'removed': removed.toList(),
+      };
 }
 
-/// Counts a connection to [id], so the tiles show the most-used PCs. Kept
-/// locally (on a stick, on the stick).
+Map<String, int> _intMap(dynamic m) => m is Map
+    ? m.map((k, v) => MapEntry('$k', int.tryParse('$v') ?? 0))
+    : <String, int>{};
+
+_FavMeta _meta() {
+  final m = _FavMeta();
+  try {
+    final j = json.decode(bind.mainGetCommonSync(key: 'pca-fav-meta'));
+    if (j is Map) {
+      m.counts = _intMap(j['counts']);
+      m.last = _intMap(j['last']);
+      if (j['removed'] is List) {
+        m.removed = {for (final x in j['removed']) '$x'};
+      }
+    }
+  } catch (_) {}
+  _migrateOldCounts(m);
+  return m;
+}
+
+bool _migrated = false;
+
+/// Once: moves counts kept in plain local options by older builds into the
+/// vault, and clears them.
+void _migrateOldCounts(_FavMeta m) {
+  if (_migrated) return;
+  _migrated = true;
+  try {
+    final old = bind.mainGetLocalOption(key: _kOldUseCountsKey);
+    final oldLast = bind.mainGetLocalOption(key: _kOldLastUsedKey);
+    if (old.isEmpty && oldLast.isEmpty) return;
+    if (old.isNotEmpty) {
+      _intMap(json.decode(old)).forEach((k, v) => m.counts[k] = (m.counts[k] ?? 0) + v);
+    }
+    if (oldLast.isNotEmpty) {
+      _intMap(json.decode(oldLast)).forEach((k, v) => m.last[k] = v);
+    }
+    _saveMeta(m);
+    bind.mainSetLocalOption(key: _kOldUseCountsKey, value: '');
+    bind.mainSetLocalOption(key: _kOldLastUsedKey, value: '');
+  } catch (_) {}
+}
+
+void _saveMeta(_FavMeta m) {
+  bind.mainSetCommon(key: 'pca-fav-meta', value: json.encode(m.toJson()));
+}
+
+/// Counts a connection to [id] and when it was, so Favorites show the
+/// most-used PCs first and "Last used".
 Future<void> pcCountUse(String id) async {
   id = id.replaceAll(' ', '');
   if (id.isEmpty) return;
-  final m = _useCounts();
-  m[id] = (m[id] ?? 0) + 1;
-  await bind.mainSetLocalOption(key: _kUseCountsKey, value: json.encode(m));
+  final m = _meta();
+  m.counts[id] = (m.counts[id] ?? 0) + 1;
+  m.last[id] = DateTime.now().millisecondsSinceEpoch;
+  _saveMeta(m);
 }
 
-/// The paired PCs for the tiles ([paired]: their ids): most connections
-/// first, then most recent.
-List<Peer> pcTilePeers(Set<String> paired) {
-  final counts = _useCounts();
-  final own = gFFI.serverModel.serverId.text.replaceAll(' ', '');
-  final peers = gFFI.recentPeersModel.peers
-      .where((p) => p.id.isNotEmpty && p.id != own && paired.contains(p.id))
+Map<String, int> _useCounts() => _meta().counts;
+Map<String, int> _lastUsed() => _meta().last;
+
+/// Notifies the tiles and Favorites when one is removed or added back.
+final pcFavoritesChanged = ValueNotifier<int>(0);
+
+/// "Remove from favorites": the PC stays paired and in Recent & saved PCs.
+void pcRemoveFavorite(String id) {
+  final m = _meta();
+  m.removed.add(id);
+  _saveMeta(m);
+  pcFavoritesChanged.value++;
+}
+
+/// Back in Favorites (e.g. added again with "Add a PC").
+void pcRestoreFavorite(String id) {
+  final m = _meta();
+  if (m.removed.remove(id)) {
+    _saveMeta(m);
+    pcFavoritesChanged.value++;
+  }
+}
+
+/// The ids of every PC this copy is paired with (its pairing keys), from
+/// the vault: PCs paired with earlier builds are included.
+List<String> pcPairedIds() {
+  try {
+    final j = json.decode(bind.mainGetCommonSync(key: 'pca-paired-ids'));
+    if (j is List) return [for (final x in j) '$x'];
+  } catch (_) {}
+  return [];
+}
+
+/// Favorites, in order: the paired PCs except this PC and the removed ones,
+/// most connections first, then most recent (their order in [recent]), then
+/// the rest.
+List<String> pcFavoriteIds({
+  required List<String> paired,
+  required Set<String> removed,
+  required Map<String, int> counts,
+  required List<String> recent,
+  required String own,
+}) {
+  final pos = {for (var i = 0; i < recent.length; i++) recent[i]: i};
+  final ids = paired
+      .where((id) => id.isNotEmpty && id != own && !removed.contains(id))
       .toList();
-  final order = {for (var i = 0; i < peers.length; i++) peers[i].id: i};
-  peers.sort((a, b) {
-    final c = (counts[b.id] ?? 0).compareTo(counts[a.id] ?? 0);
-    return c != 0 ? c : order[a.id]!.compareTo(order[b.id]!);
+  ids.sort((a, b) {
+    final c = (counts[b] ?? 0).compareTo(counts[a] ?? 0);
+    if (c != 0) return c;
+    return (pos[a] ?? 1 << 30).compareTo(pos[b] ?? 1 << 30);
   });
-  return peers.take(kPcMaxTiles).toList();
+  return ids;
+}
+
+/// Shown only while the window is on screen: the online check (a query to
+/// the server) is skipped while it is hidden or minimized.
+Future<bool> pcHomeOnScreen() async {
+  try {
+    return await windowManager.isVisible() &&
+        !await windowManager.isMinimized();
+  } catch (_) {
+    return true;
+  }
+}
+
+/// Right-click on a saved PC: Rename, Remove from favorites.
+Future<void> pcFavoriteMenu(
+    BuildContext context, Offset at, String id, String name) async {
+  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+  final choice = await showMenu<String>(
+    context: context,
+    color: PcColors.bg,
+    shape: RoundedRectangleBorder(
+        side: BorderSide(color: PcColors.edge),
+        borderRadius: BorderRadius.circular(10)),
+    position: RelativeRect.fromRect(
+        at & const Size(1, 1), Offset.zero & overlay.size),
+    items: [
+      PopupMenuItem(
+          value: 'rename',
+          height: 36,
+          child: Text('Rename',
+              style: TextStyle(
+                  fontFamily: kPcUiFont,
+                  fontSize: 13,
+                  color: pcTextOn(PcColors.bg)))),
+      PopupMenuItem(
+          value: 'remove',
+          height: 36,
+          child: Text('Remove from favorites',
+              style: TextStyle(
+                  fontFamily: kPcUiFont,
+                  fontSize: 13,
+                  color: pcTextOn(PcColors.bg)))),
+    ],
+  );
+  if (!context.mounted) return;
+  if (choice == 'rename') {
+    await pcRenamePeer(context, id, name);
+  } else if (choice == 'remove') {
+    pcRemoveFavorite(id);
+  }
+}
+
+/// "Last used …" for a Favorites tile.
+/// With [short] (a narrow column): "Today", "Yesterday", "3 days ago"…
+String pcLastUsedText(DateTime? when, DateTime now, {bool short = false}) {
+  if (when == null) return 'Not used yet';
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(when.year, when.month, when.day);
+  final days = today.difference(day).inDays;
+  final String t;
+  if (days <= 0) {
+    t = 'today';
+  } else if (days == 1) {
+    t = 'yesterday';
+  } else if (days < 7) {
+    t = '$days days ago';
+  } else if (days < 14) {
+    t = '1 week ago';
+  } else if (days < 60) {
+    t = '${days ~/ 7} weeks ago';
+  } else {
+    t = '${days ~/ 30} months ago';
+  }
+  if (!short) return 'Last used $t';
+  return t[0].toUpperCase() + t.substring(1);
+}
+
+/// Below this column width the "last used" line uses the short form.
+const kPcFavoritesShortBelow = 225.0;
+
+/// Started with --demo-favorites (marketing screenshots): fake Favorites.
+bool pcDemoFavorites() {
+  try {
+    return bind.mainGetCommonSync(key: 'pca-demo-favorites') == 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+/// The favorite PCs that are also in Recent & saved PCs (for the compact
+/// tiles), in Favorites order.
+List<Peer> pcTilePeers() {
+  final peers = {for (final p in gFFI.recentPeersModel.peers) p.id: p};
+  return [
+    for (final id in _favoriteIds())
+      if (peers[id] != null) peers[id]!
+  ].take(kPcMaxTiles).toList();
+}
+
+List<String> _favoriteIds() {
+  final m = _meta();
+  return pcFavoriteIds(
+    paired: pcPairedIds(),
+    removed: m.removed,
+    counts: m.counts,
+    recent: [for (final p in gFFI.recentPeersModel.peers) p.id],
+    own: gFFI.serverModel.serverId.text.replaceAll(' ', ''),
+  );
 }
 
 String pcPeerName(Peer p) {
@@ -62,11 +267,26 @@ String pcPeerName(Peer p) {
   return formatID(p.id);
 }
 
+/// Which tiles [PcQuickTiles] shows.
+enum PcTilesShow {
+  /// Saved PCs and "Add a PC" in one row (compact layout).
+  all,
+
+  /// Only the saved PCs, one under the other (full layout: under the gear).
+  savedColumn,
+
+  /// Only "Add a PC (favorites)" (full layout: bottom-right).
+  addOnly,
+}
+
 class PcQuickTiles extends StatefulWidget {
-  const PcQuickTiles({Key? key, this.small = false}) : super(key: key);
+  const PcQuickTiles(
+      {Key? key, this.small = false, this.show = PcTilesShow.all})
+      : super(key: key);
 
   /// Smaller tiles for the compact layout.
   final bool small;
+  final PcTilesShow show;
 
   @override
   State<PcQuickTiles> createState() => _PcQuickTilesState();
@@ -75,15 +295,13 @@ class PcQuickTiles extends StatefulWidget {
 class _PcQuickTilesState extends State<PcQuickTiles> {
   Timer? _online;
 
-  /// Ids of the recent PCs this copy is paired with (has a key for).
-  Set<String> _paired = {};
-
   @override
   void initState() {
     super.initState();
     gFFI.recentPeersModel.addListener(_changed);
+    pcFavoritesChanged.addListener(_changed);
     bind.mainLoadRecentPeers();
-    _loadPaired();
+    _queryOnline();
     _online =
         Timer.periodic(const Duration(seconds: 30), (_) => _queryOnline());
   }
@@ -92,102 +310,27 @@ class _PcQuickTilesState extends State<PcQuickTiles> {
   void dispose() {
     _online?.cancel();
     gFFI.recentPeersModel.removeListener(_changed);
+    pcFavoritesChanged.removeListener(_changed);
     super.dispose();
   }
 
   void _changed() {
     if (!mounted) return;
-    // A new list (not only online changes): check pairing, then ask who is
-    // online now.
-    if (gFFI.recentPeersModel.event == UpdateEvent.load) _loadPaired();
     setState(() {});
   }
 
-  Future<void> _loadPaired() async {
-    final paired = <String>{};
-    for (final p in gFFI.recentPeersModel.peers) {
-      if (p.id.isEmpty) continue;
-      try {
-        if (await bind.mainGetCommon(key: 'pca-is-paired:${p.id}') == 'true') {
-          paired.add(p.id);
-        }
-      } catch (_) {}
-    }
-    if (!mounted) return;
-    setState(() => _paired = paired);
-    _queryOnline();
+  /// The same online check as Recent & saved PCs (a query to the server),
+  /// only while the window is on screen.
+  Future<void> _queryOnline() async {
+    if (widget.show == PcTilesShow.addOnly) return;
+    final ids = pcTilePeers().map((p) => p.id).toList();
+    if (ids.isEmpty || !await pcHomeOnScreen()) return;
+    bind.queryOnlines(ids: ids);
   }
 
-  void _queryOnline() {
-    final ids = pcTilePeers(_paired).map((p) => p.id).toList();
-    if (ids.isNotEmpty) bind.queryOnlines(ids: ids);
-  }
+  Future<void> _addPc() => pcAddPc(context);
 
-  /// "+ Add a PC": asks for the PC's code and "Remember", then connects. The
-  /// PC PIN prompt that follows starts with that "Remember" choice and pairs
-  /// the PC; then the session window asks for its name (see pc_add_pc.dart).
-  Future<void> _addPc() async {
-    final r = await showDialog<_PcAddResult>(
-        context: context, builder: (_) => const _PcAddDialog());
-    if (r == null || !mounted) return;
-    await pcSetAddPending(r.id, r.remember);
-    if (!mounted) return;
-    connect(context, r.id);
-  }
-
-  Future<void> _rename(Peer p) async {
-    final c = TextEditingController(text: pcPeerName(p));
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: PcColors.bg,
-        shape: RoundedRectangleBorder(
-            side: BorderSide(color: PcColors.edge),
-            borderRadius: BorderRadius.circular(16)),
-        title: Text('Rename this PC',
-            style: TextStyle(
-                fontFamily: kPcUiFont,
-                fontWeight: FontWeight.w800,
-                color: PcColors.strong)),
-        content: SizedBox(
-          width: 300,
-          child: TextField(
-            controller: c,
-            autofocus: true,
-            maxLength: 30,
-            cursorColor: PcColors.accent,
-            style: TextStyle(fontFamily: kPcUiFont, color: PcColors.strong),
-            decoration: InputDecoration(
-              hintText: 'e.g. Home PC',
-              counterText: '',
-              focusedBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: PcColors.accent)),
-            ),
-            onSubmitted: (v) => Navigator.of(ctx).pop(v),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text('Cancel',
-                style: TextStyle(fontFamily: kPcUiFont, color: PcColors.soft)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(c.text),
-            child: Text('Save',
-                style: TextStyle(
-                    fontFamily: kPcUiFont,
-                    fontWeight: FontWeight.w700,
-                    color: PcColors.accent)),
-          ),
-        ],
-      ),
-    );
-    c.dispose();
-    if (name == null) return;
-    await bind.mainSetPeerAlias(id: p.id, alias: name.trim());
-    await bind.mainLoadRecentPeers();
-  }
+  Future<void> _rename(Peer p) => pcRenamePeer(context, p.id, pcPeerName(p));
 
   void _connect(Peer p) {
     connect(context, p.id);
@@ -195,25 +338,44 @@ class _PcQuickTilesState extends State<PcQuickTiles> {
 
   @override
   Widget build(BuildContext context) {
+    final show = widget.show;
     final tiles = [
-      for (final p in pcTilePeers(_paired))
+      if (show != PcTilesShow.addOnly)
+        for (final p in pcTilePeers())
+          _PcTile(
+            small: widget.small,
+            icon: Icons.computer_rounded,
+            title: pcPeerName(p),
+            subtitle: formatID(p.id),
+            online: p.online,
+            onTap: () => _connect(p),
+            onRename: () => _rename(p),
+            onMenu: (at) => pcFavoriteMenu(context, at, p.id, pcPeerName(p)),
+          ),
+      if (show != PcTilesShow.savedColumn)
         _PcTile(
           small: widget.small,
-          icon: Icons.computer_rounded,
-          title: pcPeerName(p),
-          subtitle: formatID(p.id),
-          online: p.online,
-          onTap: () => _connect(p),
-          onRename: () => _rename(p),
+          icon: Icons.add_rounded,
+          title: 'Add a PC (favorites)',
+          subtitle: 'Save a PC here for $kPcOneClick connect',
+          onTap: _addPc,
         ),
-      _PcTile(
-        small: widget.small,
-        icon: Icons.add_rounded,
-        title: 'Add a PC',
-        subtitle: 'Save a PC here for $kPcOneClick connect',
-        onTap: _addPc,
-      ),
     ];
+    if (show == PcTilesShow.savedColumn) {
+      // First under the gear, then down; all the same width.
+      return IntrinsicWidth(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < tiles.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              tiles[i],
+            ],
+          ],
+        ),
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -226,6 +388,74 @@ class _PcQuickTilesState extends State<PcQuickTiles> {
   }
 }
 
+/// "+ Add a PC": asks for the PC's code and "Remember", then connects. The
+/// PC PIN prompt that follows starts with that "Remember" choice and pairs
+/// the PC; then the session window asks for its name (see pc_add_pc.dart).
+Future<void> pcAddPc(BuildContext context) async {
+  final r = await showDialog<_PcAddResult>(
+      context: context, builder: (_) => const _PcAddDialog());
+  if (r == null || !context.mounted) return;
+  await pcSetAddPending(r.id, r.remember);
+  if (!context.mounted) return;
+  connect(context, r.id);
+}
+
+/// "Rename this PC" for a saved PC (tile or Favorites).
+Future<void> pcRenamePeer(
+    BuildContext context, String id, String current) async {
+  final c = TextEditingController(text: current);
+  final name = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: PcColors.bg,
+      shape: RoundedRectangleBorder(
+          side: BorderSide(color: PcColors.edge),
+          borderRadius: BorderRadius.circular(16)),
+      title: Text('Rename this PC',
+          style: TextStyle(
+              fontFamily: kPcUiFont,
+              fontWeight: FontWeight.w800,
+              color: PcColors.strong)),
+      content: SizedBox(
+        width: 300,
+        child: TextField(
+          controller: c,
+          autofocus: true,
+          maxLength: 30,
+          cursorColor: PcColors.accent,
+          style: TextStyle(fontFamily: kPcUiFont, color: PcColors.strong),
+          decoration: InputDecoration(
+            hintText: 'e.g. Home PC',
+            counterText: '',
+            focusedBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: PcColors.accent)),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: Text('Cancel',
+              style: TextStyle(fontFamily: kPcUiFont, color: PcColors.soft)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(c.text),
+          child: Text('Save',
+              style: TextStyle(
+                  fontFamily: kPcUiFont,
+                  fontWeight: FontWeight.w700,
+                  color: PcColors.accent)),
+        ),
+      ],
+    ),
+  );
+  c.dispose();
+  if (name == null) return;
+  await bind.mainSetPeerAlias(id: id, alias: name.trim());
+  await bind.mainLoadRecentPeers();
+}
+
 class _PcTile extends StatefulWidget {
   const _PcTile({
     required this.icon,
@@ -234,6 +464,7 @@ class _PcTile extends StatefulWidget {
     required this.onTap,
     this.online,
     this.onRename,
+    this.onMenu,
     this.small = false,
   });
   final IconData icon;
@@ -241,6 +472,9 @@ class _PcTile extends StatefulWidget {
   final String subtitle;
   final VoidCallback onTap;
   final VoidCallback? onRename;
+
+  /// Right-click at a position: Rename, Remove from favorites.
+  final void Function(Offset at)? onMenu;
 
   /// Null: no dot (the "Add a PC" tile).
   final bool? online;
@@ -260,7 +494,7 @@ class _PcTileState extends State<_PcTile> {
     final tile = AnimatedContainer(
       duration: const Duration(milliseconds: 150),
       constraints: BoxConstraints(minWidth: small ? 112 : 132),
-      height: small ? 48 : 58,
+      height: small ? 50 : 60,
       padding: EdgeInsets.symmetric(horizontal: small ? 9 : 11),
       decoration: BoxDecoration(
         color: _hover ? PcSkin.lift(.10) : PcSkin.lift(.05).withOpacity(.85),
@@ -290,20 +524,37 @@ class _PcTileState extends State<_PcTile> {
                   softWrap: false,
                   style: TextStyle(
                       fontFamily: kPcUiFont,
-                      fontSize: small ? 12 : 13,
+                      fontSize: small ? 13 : 14.5,
                       fontWeight: FontWeight.w700,
-                      color: PcColors.strong)),
+                      color: pcTextOn(PcColors.bg))),
               const SizedBox(height: 2),
               Text(widget.subtitle,
                   maxLines: 1,
                   softWrap: false,
                   style: TextStyle(
                       fontFamily: kPcUiFont,
-                      fontSize: small ? 10.5 : 11,
-                      color: PcColors.muted)),
+                      fontSize: small ? 11.5 : 12.5,
+                      color: PcColors.soft)),
             ],
           ),
         ),
+        // Rename: a pencil on the tile (also right-click).
+        if (widget.onRename != null) ...[
+          const SizedBox(width: 4),
+          Tooltip(
+            message: 'Rename',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: widget.onRename,
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Icon(Icons.edit_outlined,
+                    size: small ? 13 : 15,
+                    color: _hover ? PcColors.accent : PcColors.muted),
+              ),
+            ),
+          ),
+        ],
         if (online != null) ...[
           const SizedBox(width: 6),
           Tooltip(
@@ -330,7 +581,7 @@ class _PcTileState extends State<_PcTile> {
     return Tooltip(
       message: widget.onRename == null
           ? 'Pair a PC with its code and PC PIN'
-          : 'Connect to ${widget.title}  ·  right-click to rename',
+          : 'Connect to ${widget.title}',
       waitDuration: const Duration(milliseconds: 600),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -338,8 +589,9 @@ class _PcTileState extends State<_PcTile> {
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
           onTap: widget.onTap,
-          onSecondaryTap: widget.onRename,
-          onLongPress: widget.onRename,
+          onSecondaryTapDown: widget.onMenu == null
+              ? null
+              : (d) => widget.onMenu!(d.globalPosition),
           child: tile,
         ),
       ),
@@ -481,6 +733,296 @@ class _PcAddDialogState extends State<_PcAddDialog> {
                   color: _hasCode ? PcColors.accent : PcColors.muted)),
         ),
       ],
+    );
+  }
+}
+// ---------------------------------------------------------------------------
+// Home screen "★ Favorites": a narrow column on the right (about 240px at
+// 900x600) with the saved PCs as compact tiles. The code field stays the main
+// element. Colours come from the active skin (accent, background, text).
+
+/// Most tiles the Favorites column shows.
+const kPcMaxFavorites = 5;
+
+/// Width of the Favorites column for a home layout of [width], or 0 when the
+/// window is too narrow for it next to the centred code field (360px).
+double pcFavoritesWidth(double width) {
+  final room = (width - 360) / 2 - 28;
+  if (room < 170) return 0;
+  return room > 240 ? 240 : room;
+}
+
+class _PcFav {
+  const _PcFav(this.id, this.name, this.lastUsed, this.online,
+      {this.demo = false});
+  final String id;
+  final String name;
+  final String lastUsed;
+  final bool online;
+
+  /// A --demo-favorites entry: not clickable.
+  final bool demo;
+}
+
+/// The fake entries shown with --demo-favorites (debug builds only).
+List<_PcFav> _pcDemoFavorites(bool short) {
+  final now = DateTime.now();
+  String t(int days) =>
+      pcLastUsedText(now.subtract(Duration(days: days)), now, short: short);
+  return [
+    _PcFav('', 'Office', t(0), true, demo: true),
+    _PcFav('', 'Home', t(1), true, demo: true),
+    _PcFav('', 'Julie', t(3), true, demo: true),
+    _PcFav('', 'John', t(8), false, demo: true),
+  ];
+}
+
+class PcFavoritesColumn extends StatefulWidget {
+  const PcFavoritesColumn({Key? key, required this.width}) : super(key: key);
+  final double width;
+
+  @override
+  State<PcFavoritesColumn> createState() => _PcFavoritesColumnState();
+}
+
+class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
+  Timer? _online;
+  final bool _demo = pcDemoFavorites();
+
+  @override
+  void initState() {
+    super.initState();
+    if (_demo) return;
+    gFFI.recentPeersModel.addListener(_changed);
+    pcFavoritesChanged.addListener(_changed);
+    bind.mainLoadRecentPeers();
+    _queryOnline();
+    // The same online check as Recent & saved PCs, every 30 seconds, only
+    // while the home screen is showing (this column is not built under the
+    // gear panel or Recent & saved PCs) and the window is on screen.
+    _online =
+        Timer.periodic(const Duration(seconds: 30), (_) => _queryOnline());
+  }
+
+  @override
+  void dispose() {
+    _online?.cancel();
+    if (!_demo) {
+      gFFI.recentPeersModel.removeListener(_changed);
+      pcFavoritesChanged.removeListener(_changed);
+    }
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  List<String> _ids() => _favoriteIds().take(kPcMaxFavorites).toList();
+
+  Future<void> _queryOnline() async {
+    final ids = _ids();
+    if (ids.isEmpty || !await pcHomeOnScreen()) return;
+    bind.queryOnlines(ids: ids);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final short = widget.width < kPcFavoritesShortBelow;
+    final List<_PcFav> favs;
+    if (_demo) {
+      favs = _pcDemoFavorites(short);
+    } else {
+      final last = _lastUsed();
+      final now = DateTime.now();
+      final peers = {for (final p in gFFI.recentPeersModel.peers) p.id: p};
+      favs = [
+        for (final id in _ids())
+          _PcFav(
+              id,
+              peers[id] == null ? formatID(id) : pcPeerName(peers[id]!),
+              pcLastUsedText(
+                  last[id] == null
+                      ? null
+                      : DateTime.fromMillisecondsSinceEpoch(last[id]!),
+                  now,
+                  short: short),
+              peers[id]?.online ?? false),
+      ];
+    }
+    final fg = pcTextOn(PcColors.bg);
+    // "+ Add a PC" under the last tile (on its own when there are none yet).
+    final add = Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: () => pcAddPc(context),
+        icon: Icon(Icons.add_rounded, size: 15, color: PcColors.accent),
+        label: Text('Add a PC',
+            style: TextStyle(
+                fontFamily: kPcUiFont,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: PcColors.accent)),
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          minimumSize: const Size(0, 30),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
+    );
+    if (favs.isEmpty) return SizedBox(width: widget.width, child: add);
+    return SizedBox(
+      width: widget.width,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 2, bottom: 6),
+            child: Row(children: [
+              Icon(Icons.star_rounded, size: 13, color: PcColors.accent),
+              const SizedBox(width: 4),
+              // Small caps: capitals at a small size, slightly spaced.
+              Text('FAVORITES',
+                  style: TextStyle(
+                      fontFamily: kPcUiFont,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.3,
+                      color: fg.withOpacity(.72))),
+            ]),
+          ),
+          for (var i = 0; i < favs.length; i++) ...[
+            if (i > 0) const SizedBox(height: 6),
+            _PcFavTile(
+              fav: favs[i],
+              first: i == 0,
+              onTap: favs[i].demo ? null : () => connect(context, favs[i].id),
+              onMenu: favs[i].demo
+                  ? null
+                  : (at) =>
+                      pcFavoriteMenu(context, at, favs[i].id, favs[i].name),
+            ),
+          ],
+          const SizedBox(height: 4),
+          add,
+        ],
+      ),
+    );
+  }
+}
+
+/// Text colour that reads on [bg] (dark text on a light skin).
+Color pcTextOn(Color bg) =>
+    bg.computeLuminance() > .45 ? const Color(0xFF16181D) : Colors.white;
+
+class _PcFavTile extends StatefulWidget {
+  const _PcFavTile(
+      {required this.fav, required this.first, this.onTap, this.onMenu});
+  final _PcFav fav;
+  final bool first;
+  final VoidCallback? onTap;
+  final void Function(Offset at)? onMenu;
+
+  @override
+  State<_PcFavTile> createState() => _PcFavTileState();
+}
+
+class _PcFavTileState extends State<_PcFavTile> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = widget.fav;
+    final bg = PcColors.bg;
+    final light = bg.computeLuminance() > .45;
+    final fg = pcTextOn(bg);
+    final accent = PcColors.accent;
+    // Offline: greyed out.
+    final dim = f.online ? 1.0 : .5;
+    final selected = widget.first || _hover;
+    final fill = Color.lerp(bg, light ? Colors.black : Colors.white,
+        _hover ? .09 : .045)!;
+    final tile = AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(
+            color: selected
+                ? accent.withOpacity(widget.first ? .9 : .6)
+                : Color.lerp(bg, fg, .16)!,
+            width: widget.first ? 1.4 : 1),
+      ),
+      child: Opacity(
+        opacity: dim,
+        child: Row(children: [
+          Icon(Icons.desktop_windows_outlined, size: 15, color: accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(f.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: 13,
+                        height: 1.15,
+                        fontWeight: FontWeight.w600,
+                        color: fg)),
+                Text(f.lastUsed,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: 11,
+                        height: 1.15,
+                        color: fg.withOpacity(.6))),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: f.online ? PcColors.green : fg.withOpacity(.35),
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(f.online ? 'Online' : 'Offline',
+              style: TextStyle(
+                  fontFamily: kPcUiFont,
+                  fontSize: 11,
+                  color: f.online ? fg.withOpacity(.85) : fg.withOpacity(.55))),
+        ]),
+      ),
+    );
+    return Tooltip(
+      message: widget.onTap == null
+          ? f.name
+          : 'Connect to ${f.name}  ·  right-click for more',
+      waitDuration: const Duration(milliseconds: 600),
+      child: MouseRegion(
+        cursor: widget.onTap == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          onSecondaryTapDown: widget.onMenu == null
+              ? null
+              : (d) => widget.onMenu!(d.globalPosition),
+          child: tile,
+        ),
+      ),
     );
   }
 }

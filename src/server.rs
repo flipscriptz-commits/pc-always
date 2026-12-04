@@ -753,6 +753,12 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         // ID with the relay, sends no heartbeat and listens for nothing (LAN or
         // direct). Outgoing connections do not need any of that. The stick's
         // local IPC, started above on this runtime, keeps running.
+        log::info!(
+            "PC Always {} build {} commit {}",
+            crate::VERSION,
+            crate::pc_always::BUILD,
+            crate::pc_always::COMMIT
+        );
         if crate::pca_stick::is_stick() {
             log::info!("PC Always: USB stick, not registering with the relay");
             std::future::pending::<()>().await;
@@ -792,9 +798,24 @@ pub async fn start_server(is_server: bool, no_server: bool) {
                 crate::ipc::client_get_hwcodec_config_thread(0);
             }
             Err(err) => {
-                log::info!("server not started: {err:?}, no_server: {no_server}");
-                if no_server {
-                    hbb_common::sleep(1.0).await;
+                // PC Always: on an installed home PC only the service hosts this
+                // PC: it alone holds the key pair and registers with the relay.
+                // The app never starts its own server there (that made a second
+                // key pair for the same code, and "Insecure connection"); it
+                // waits for the service instead.
+                #[cfg(windows)]
+                let wait_for_service =
+                    crate::platform::is_installed() && !crate::pca_stick::is_stick();
+                #[cfg(not(windows))]
+                let wait_for_service = false;
+                if !no_server || !wait_for_service {
+                    log::info!("server not started: {err:?}, no_server: {no_server}");
+                }
+                if wait_for_service && !no_server {
+                    log::warn!("PC Always: the PC Always service is not running; waiting for it");
+                }
+                if no_server || wait_for_service {
+                    hbb_common::sleep(if wait_for_service { 5.0 } else { 1.0 }).await;
                     std::thread::spawn(|| start_server(false, true));
                 } else {
                     log::info!("try start server");

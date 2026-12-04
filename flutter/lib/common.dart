@@ -1295,7 +1295,20 @@ void msgBox(SessionID sessionId, String type, String title, String text,
           dialogManager.dismissAll();
         }));
   }
-  if (reconnect != null &&
+  // PC Always: automatic retries have stopped (see pcMaxAutoRetries): a plain
+  // Retry button, no countdown.
+  if (reconnect != null && title == "Connection Error" && reconnectTimeout == -1) {
+    final enabled = true.obs;
+    buttons.insert(
+        0,
+        Obx(() => dialogButton('Retry',
+            onPressed: enabled.isTrue
+                ? () {
+                    enabled.value = false;
+                    reconnect(dialogManager, sessionId, false);
+                  }
+                : null)));
+  } else if (reconnect != null &&
       title == "Connection Error" &&
       reconnectTimeout != null) {
     // `enabled` is used to disable the dialog button once the button is clicked.
@@ -1892,6 +1905,27 @@ Future<void> saveWindowPosition(WindowType type,
       _saveWindowDebounce.call(() => _saveWindowPositionActual(key));
     }
   }
+}
+
+/// PC Always: saves the main window's place now with [size] (its home size,
+/// while it is grown for another screen), so the next launch opens there.
+Future<void> pcSaveMainFrame(Size size, {bool flush = false}) async {
+  try {
+    if (await windowManager.isMaximized() || stateGlobal.fullscreen.isTrue) {
+      return;
+    }
+    final position = await windowManager.getPosition(
+        ignoreDevicePixelRatio: _ignoreDevicePixelRatio);
+    _lastWindowPosition = LastWindowPosition(
+        size.width, size.height, position.dx, position.dy, false, false);
+    final key = (type: WindowType.Main, windowId: null);
+    if (flush) {
+      _saveWindowDebounce.cancel();
+      await _saveWindowPositionActual(key);
+    } else {
+      _saveWindowDebounce.call(() => _saveWindowPositionActual(key));
+    }
+  } catch (_) {}
 }
 
 Future<void> _saveWindowPositionActual(WindowKey key) async {

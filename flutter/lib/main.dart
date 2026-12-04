@@ -344,13 +344,14 @@ bool _isCmReadyToShow = false;
 
 showCmWindow({bool isStartup = false}) async {
   if (isStartup) {
+    // PC Always: not always on top and without taking the keyboard focus,
+    // so it does not get in the way (it goes to the taskbar shortly after).
     WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
-        size: kConnectionManagerWindowSizeClosedChat, alwaysOnTop: true);
+        size: kConnectionManagerWindowSizeClosedChat, alwaysOnTop: false);
     await windowManager.waitUntilReadyToShow(windowOptions, null);
     bind.mainHideDock();
     await Future.wait([
-      windowManager.show(),
-      windowManager.focus(),
+      windowManager.show(inactive: true),
       windowManager.setOpacity(1)
     ]);
     // ensure initial window size to be changed
