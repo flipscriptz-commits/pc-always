@@ -14,3 +14,4 @@ Run on the installed CI build (both PCs where noted) before a release, and list 
 | 8 | Gear single-click | One click on the gear opens the menu, at every window size. |
 | 9 | Narrow-window resize | Drag the home window from wide to narrowest and back: gear, code field and Connect stay visible; window stays inside the screen's work area. |
 | 10 | Full-screen strip | In a session window (full screen or not), pointing at the top edge shows "Exit full screen" and "Disconnect"; both work. Esc still goes to the remote PC. |
+| 11 | EXE over an older install | With an **older** build installed and a PIN set, run the new single-file EXE: no "Choose a PC PIN" screen; the home page shows "Click to upgrade"; after upgrading, the old PIN still works. |

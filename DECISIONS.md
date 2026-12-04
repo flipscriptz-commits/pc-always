@@ -65,6 +65,10 @@ Everything the owner has asked for, removed or approved. Check before each round
 - [x] **Any screen and scaling:** minimums are in logical pixels and converted with each window's own DPI; if a minimum is larger than the monitor's work area, the screen wins and the window is fitted to it.
 - [ ] Not covered yet: file transfer, terminal and port-forward windows; the USB stick unlock screen; the Help page (a long document that scrolls).
 
+## Round: build 28 bug, EXE over an older install (uncommitted)
+- [x] Bug: the single-file EXE run over build 27 opened "Choose a PC PIN" and saving failed. The EXE runs an unpacked copy from AppData; the service only answers its own installed exe, so the copy read "no PIN" and could not save. The PIN was never lost (the MSI build still has it).
+- [x] Fix: the PIN screen only shows in the installed app, and not when the install is older than this copy. The copy opens the home page, where "Click to upgrade" installs it. Test: pc_pin_setup_test.dart. Checklist item 11 added.
+
 ## Later
 - Selectable colour skins.
 - Multiple PCs per user, real accounts.
