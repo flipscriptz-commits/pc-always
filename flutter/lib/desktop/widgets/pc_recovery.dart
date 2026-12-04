@@ -1,5 +1,5 @@
 // PC Always, Phase 3: setting up a home PC from a USB stick, the recovery
-// code, recovering access, and the home PC's stick-only switch.
+// code and recovering access.
 //
 // - "Set up this PC as your home PC" (a stick with no home PC yet): installs
 //   PC Always here, sets the PC PIN, pairs this stick and shows the recovery
@@ -7,8 +7,6 @@
 // - "Recover access" (any stick): the recovery code plus the PC PIN pair this
 //   stick and remove every other paired device. The home PC then makes a new
 //   code, shown once here (src/server/recovery.rs).
-// - "Stick-only mode" (home PC): on by default; turning it off or on needs the
-//   PC PIN.
 
 import 'dart:async';
 import 'dart:convert';
@@ -204,25 +202,6 @@ void pcRecoveryFailedPrompt(
   dm.show((setState, close, context) => _Host(_card(
           Icons.lock_outline_rounded, "Couldn't recover access", [
         Text(msg, textAlign: TextAlign.center, style: _body()),
-        const SizedBox(height: 16),
-        _mainButton('OK', () {
-          close();
-          closeConnection();
-        }),
-      ])));
-}
-
-/// The home PC only lets paired USB sticks in.
-void pcStickOnlyPrompt(SessionID sessionId, OverlayDialogManager dm) {
-  dm.dismissAll();
-  dm.show((setState, close, context) => _Host(_card(
-          Icons.usb_rounded, 'Only paired USB sticks', [
-        Text(
-            'This home PC only accepts its paired PC Always USB sticks. '
-            'If you lost your stick, use "Recover access" on a new stick '
-            'with your recovery code and PC PIN.',
-            textAlign: TextAlign.center,
-            style: _body()),
         const SizedBox(height: 16),
         _mainButton('OK', () {
           close();
@@ -540,124 +519,5 @@ class _PcRecoverState extends State<_PcRecover> {
       const SizedBox(height: 4),
       Align(child: _textButton('Cancel', () => Navigator.of(context).pop())),
     ]);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Home PC: "Stick-only mode".
-
-void showPcStickOnly(BuildContext context) {
-  showDialog(
-      context: context, builder: (_) => const PcRoomy(child: _PcStickOnly()));
-}
-
-class _PcStickOnly extends StatefulWidget {
-  const _PcStickOnly();
-
-  @override
-  State<_PcStickOnly> createState() => _PcStickOnlyState();
-}
-
-class _PcStickOnlyState extends State<_PcStickOnly> {
-  /// "on", "off", "needs-setup" (no recovery code yet), or null while loading.
-  String? _state;
-  String _error = '';
-  bool _waitingForStick = false;
-
-  @override
-  void initState() {
-    super.initState();
-    bind.mainGetCommon(key: 'pca-stick-only').then((v) {
-      if (mounted) setState(() => _state = v);
-    });
-  }
-
-  String _pinError(String r) {
-    if (r.startsWith('PCA_PIN_WRONG:')) {
-      return pcWrongCodeText(
-          'PC PIN', int.tryParse(r.substring('PCA_PIN_WRONG:'.length)) ?? 99);
-    }
-    if (r.startsWith('PCA_PIN_LOCKED:')) return 'Too many tries. Try again later.';
-    if (r == 'no-stick') {
-      return 'Plug in your PC Always USB stick, then try again.';
-    }
-    if (r == 'already-set-up') return 'Setup is already finished.';
-    return "Couldn't do it. Check that PC Always is running.";
-  }
-
-  Future<void> _toggle(String pin) async {
-    final want = _state != 'on';
-    final r = await bind.mainGetCommon(
-        key: 'pca-stick-only-set:${want ? 'on' : 'off'}|$pin');
-    if (!mounted) return;
-    if (r == 'ok') {
-      pcSetStickOnlyState(want ? 'on' : 'off');
-      Navigator.of(context).pop();
-      pcShowNotice(want ? 'Stick-only mode is on' : 'Stick-only mode is off');
-      return;
-    }
-    setState(() => _error = _pinError(r));
-  }
-
-  Future<void> _finish(String pin) async {
-    final r = await bind.mainGetCommon(key: 'pca-finish-setup:$pin');
-    if (!mounted) return;
-    if (r == 'ok') {
-      setState(() => _waitingForStick = true);
-      return;
-    }
-    setState(() => _error = _pinError(r));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = _state;
-    if (state == null) {
-      return _card(Icons.usb_rounded, 'Stick-only mode', [
-        Center(
-            child: CircularProgressIndicator(
-                strokeWidth: 3, color: PcColors.accent)),
-      ]);
-    }
-    if (_waitingForStick) {
-      return _card(Icons.usb_rounded, 'Finish on your USB stick', [
-        Text(
-            'PC Always is opening from your USB stick. Unlock it there: it pairs '
-            'the stick, shows your recovery code once, and turns on Stick-only '
-            'mode.\n\nIf PC Always was already open from the stick, close it and '
-            'choose Finish setup again.',
-            textAlign: TextAlign.center,
-            style: _body()),
-        const SizedBox(height: 16),
-        _mainButton('OK', () => Navigator.of(context).pop()),
-      ]);
-    }
-    if (state == 'needs-setup') {
-      return PcCodeCard(
-        icon: Icons.usb_rounded,
-        title: 'Finish setup',
-        subtitle: 'Finish setup to turn on Stick-only mode. Plug in your PC '
-            'Always USB stick and enter this PC\'s PC PIN. The stick is paired, '
-            'you get a recovery code, and only paired sticks can connect.',
-        button: 'Finish setup',
-        error: _error,
-        onSubmit: _finish,
-        onCancel: () => Navigator.of(context).pop(),
-      );
-    }
-    final on = state == 'on';
-    return PcCodeCard(
-      icon: Icons.usb_rounded,
-      title: on ? 'Stick-only mode is on' : 'Stick-only mode is off',
-      subtitle: on
-          ? 'Only paired PC Always USB sticks can connect. Enter the PC PIN '
-              'to turn it off and also allow the PC PIN and paired computers.'
-          : 'The PC PIN and paired computers can also connect. Enter the PC '
-              'PIN to turn it on.',
-      button: on ? 'Turn off' : 'Turn on',
-      error: _error,
-      onSubmit: _toggle,
-      onCancel: () => Navigator.of(context).pop(),
-    );
   }
 }

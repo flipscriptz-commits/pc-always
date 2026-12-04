@@ -62,34 +62,6 @@ pub fn pin_matches(pin: &str) -> bool {
     }
 }
 
-/// On the home PC, from the local pipe: turns stick-only mode on or off.
-/// [request] is {"on": bool, "pin": "123456"}; the PC PIN must be right and
-/// counts towards its lockout. Replies "ok", "PCA_PIN_WRONG:<left>" or
-/// "PCA_PIN_LOCKED:<secs>".
-pub fn set_stick_only_from_ipc(request: &str) -> String {
-    use crate::server::{pairing, pin_lockout};
-    let v: serde_json::Value = serde_json::from_str(request).unwrap_or_default();
-    let on = v["on"].as_bool().unwrap_or(true);
-    let pin = v["pin"].as_str().unwrap_or_default();
-    if let Some(secs) = pin_lockout::locked_secs_left() {
-        return pin_lockout::locked_error(secs);
-    }
-    if !pin_matches(pin) {
-        return pin_lockout::record_failure().login_error();
-    }
-    pin_lockout::record_success();
-    if on && !crate::server::recovery::has_code() {
-        // Turning it on needs a recovery code first ("Finish setup").
-        return "PCA_NEEDS_SETUP".to_owned();
-    }
-    hbb_common::config::Config::set_option(
-        pairing::OPTION_STICK_ONLY.to_owned(),
-        if on { "" } else { "N" }.to_owned(),
-    );
-    hbb_common::log::info!("PC Always: stick-only mode turned {}", if on { "on" } else { "off" });
-    "ok".to_owned()
-}
-
 /// Windows 11: colours the main window's frame (the 1px line Windows draws
 /// along its top edge, and its border) [rgb] (0xRRGGBB), so it matches the
 /// skin's title bar instead of showing a thin white line. Earlier Windows
@@ -315,7 +287,7 @@ fn pin_is_set() -> bool {
 }
 
 /// The last step of setup and of "Finish setup": pairs the stick whose key
-/// hash is [key_hash], makes the recovery code and turns stick-only mode on.
+/// hash is [key_hash], makes the recovery code.
 /// Reply {"id", "code"} or {"error"}.
 fn finish_pairing(
     name: &str,
@@ -334,11 +306,10 @@ fn finish_pairing(
         return err("no-recovery-code");
     };
     pairing::add_with_hash(name, fp, pairing::KIND_STICK, key_hash);
-    hbb_common::config::Config::set_option(pairing::OPTION_STICK_ONLY.to_owned(), "".to_owned());
     if let Some(path) = setup_file {
         std::fs::remove_file(path).ok();
     }
-    hbb_common::log::info!("PC Always: setup paired the USB stick; stick-only mode is on");
+    hbb_common::log::info!("PC Always: setup paired the USB stick");
     serde_json::json!({ "id": id, "code": code }).to_string()
 }
 
@@ -352,8 +323,7 @@ fn finish_pairing(
 // 2. That app starts PC Always on the plugged-in stick and hands it the token.
 // 3. The stick makes its own pairing key and sends it with the token through
 //    the installed copy ("--pca-setup-pair"), as in setup: the home PC pairs
-//    that key, makes the recovery code (shown once on the stick) and turns
-//    stick-only mode on.
+//    that key and makes the recovery code (shown once on the stick).
 
 const FINISH_TOKEN_SECS: u64 = 600;
 

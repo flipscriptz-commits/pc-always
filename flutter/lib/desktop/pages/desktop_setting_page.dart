@@ -178,6 +178,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
 
   @override
   void dispose() {
+    pcClearMainMinSize('settings');
     _videoConnTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     Get.delete<PageController>(tag: _kSettingPageControllerTag);
@@ -277,9 +278,36 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     });
   }
 
+  final GlobalKey _pcHeaderKey = GlobalKey();
+
+  /// PC Always: what this page needs so nothing is cut off: the tab list
+  /// (its header and every tab) and a card at its full width beside it. The
+  /// main window cannot be dragged smaller (see pcSetMainMinSize).
+  void _pcMeasureMinSize() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final page = context.findRenderObject();
+      final header = _pcHeaderKey.currentContext?.findRenderObject();
+      if (page is! RenderBox || !page.hasSize) return;
+      if (header is! RenderBox || !header.hasSize) return;
+      final need = Size(
+        // Tabs, divider, card (with the Card's own 4px margins) and the
+        // scrollbar's lane.
+        _kTabWidth + 1 + _kCardFixedWidth + 8 + _kCardLeftMargin,
+        header.size.height + _settingTabs().length * _kTabHeight,
+      );
+      // The tab bar above the page.
+      final view = MediaQuery.of(context).size;
+      pcSetMainMinSize('settings', need,
+          chrome: Size(view.width - page.size.width,
+              view.height - page.size.height));
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    _pcMeasureMinSize();
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.background,
       body: _buildBlock(
@@ -288,7 +316,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
             width: _kTabWidth,
             child: Column(
               children: [
-                _header(context),
+                KeyedSubtree(key: _pcHeaderKey, child: _header(context)),
                 Flexible(child: _listView(tabs: _settingTabs())),
               ],
             ),

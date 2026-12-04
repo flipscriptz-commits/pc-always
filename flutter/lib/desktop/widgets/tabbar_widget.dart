@@ -562,7 +562,10 @@ class _DesktopTabState extends State<DesktopTab>
             !(kUseCompatibleUiMode && isHideSingleItem()) &&
             !_pcFramelessHome()) {
           final showBottomDivider = _showTabBarBottomDivider(tabType);
-          return SizedBox(
+          // PC Always: the skin's darker title-bar colour (#030C1E on
+          // Electric Blue), as on the home screen.
+          return Container(
+            color: PcSkin.current.bar,
             height: _kTabBarHeight,
             child: Column(
               children: [

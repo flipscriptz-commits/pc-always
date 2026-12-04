@@ -4659,13 +4659,6 @@ pub fn handle_login_error(
         interface.msgbox("pca-recovery-failed", "", "{\"none\":true}", "");
         return false;
     }
-    if err == "PCA_STICK_ONLY" {
-        let id = lc.read().unwrap().id.clone();
-        pca_clear_pending_recovery(&id);
-        lc.write().unwrap().password = Default::default();
-        interface.msgbox("pca-stick-only", "", "", "");
-        return false;
-    }
     if err == "PCA_PAIR_INVALID" {
         // Forgotten on the home PC, its PC PIN changed, or it was reinstalled:
         // drop the key and the saved PC; the PC PIN pairs it again.

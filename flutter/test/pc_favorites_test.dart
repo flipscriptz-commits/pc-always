@@ -1,25 +1,11 @@
 // PC Always: the home screen's "★ Favorites" column (pc_tiles.dart).
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
+    show kPcFavoritesWidth;
 import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('about 240px at 900x600, hidden when there is no room', () {
-    expect(pcFavoritesWidth(900), 240);
-    expect(pcFavoritesWidth(1400), 240);
-    expect(pcFavoritesWidth(800), closeTo(192, .01));
-    expect(pcFavoritesWidth(700), 0);
-  });
-
-  test('compact layout: same top-right column when wide enough, else hidden',
-      () {
-    // Beside the 290px compact column (a wide, short window).
-    expect(pcFavoritesWidth(900, column: 290), 240);
-    expect(pcFavoritesWidth(640, column: 290), 0);
-    // Shrinks smoothly instead of jumping somewhere else.
-    expect(pcFavoritesWidth(660, column: 290), closeTo(157, .01));
-  });
-
   test('"last used" line', () {
     final now = DateTime(2026, 12, 3, 15);
     expect(pcLastUsedText(null, now), 'Not used yet');
@@ -57,7 +43,7 @@ void main() {
     expect(pcLastUsedText(DateTime(2026, 12, 2), now, short: true), 'Yesterday');
     expect(pcLastUsedText(DateTime(2026, 11, 30), now, short: true), '3 days ago');
     expect(pcLastUsedText(DateTime(2026, 11, 25), now, short: true), '1 week ago');
-    expect(pcFavoritesWidth(800) < kPcFavoritesShortBelow, isTrue);
-    expect(pcFavoritesWidth(900) < kPcFavoritesShortBelow, isFalse);
+    // The home column is always full width: never the short form there.
+    expect(kPcFavoritesWidth < kPcFavoritesShortBelow, isFalse);
   });
 }

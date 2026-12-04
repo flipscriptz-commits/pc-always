@@ -3195,17 +3195,6 @@ impl Connection {
                     return true;
                 }
                 match super::pairing::verify(&lr.pca_pair_key, &lr.pca_device_fp) {
-                    Some((_, kind))
-                        if super::pairing::stick_only() && kind != super::pairing::KIND_STICK =>
-                    {
-                        // PC Always: stick-only mode lets in paired sticks only.
-                        // Old entries with no recorded kind count as not a
-                        // stick, whatever the device says.
-                        let kind = if kind.is_empty() { "device of unknown type" } else { &kind };
-                        log::info!("PC Always: stick-only mode, refusing a paired {}", kind);
-                        self.send_login_error(super::pairing::ERR_STICK_ONLY).await;
-                        return false;
-                    }
                     Some((paired_id, _)) => {
                         self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
                         super::pairing::note_conn(self.inner.id(), &paired_id);
@@ -3238,13 +3227,6 @@ impl Connection {
                         my_name: lr.my_name.clone(),
                     })
                     .await;
-            } else if super::pairing::stick_only() {
-                // PC Always: stick-only mode. No PC PIN or code login, and no
-                // reconnecting on an earlier session: only paired sticks (above)
-                // and recovery.
-                log::info!("PC Always: stick-only mode, refusing a login without a stick key");
-                self.send_login_error(super::pairing::ERR_STICK_ONLY).await;
-                return false;
             } else if self.is_recent_session(false) {
                 if !self.send_logon_response_and_keep_alive().await {
                     return false;
@@ -3286,10 +3268,10 @@ impl Connection {
                     self.update_failure_with_scope(failure, true, 0, FailureScope::Default);
                     if !lr.pca_pair_name.is_empty() && !lr.pca_device_fp.is_empty() {
                         if self.stream.is_secured() {
-                            // Paired with the PC PIN (stick-only mode off):
-                            // what the device says it is is not trusted, so
-                            // it is recorded as unverified. Only setup and
-                            // recovery pair a stick that stick-only accepts.
+                            // Paired with the PC PIN: what the device says it
+                            // is is not trusted, so it is recorded as
+                            // unverified. Only setup and recovery record a
+                            // verified stick.
                             let (paired_id, key) = super::pairing::add(
                                 &lr.pca_pair_name,
                                 &lr.pca_device_fp,
