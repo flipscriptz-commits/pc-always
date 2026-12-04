@@ -2781,6 +2781,40 @@ fn pca_common(key: &str) -> Option<String> {
         if key == "pca-paired-devices" {
             return Some(pca_ipc_get("pca-paired-devices").unwrap_or_else(|| "[]".to_owned()));
         }
+        // Phase 3: home PC setup from a stick, recovery, stick-only mode.
+        if key == "pca-has-home-pc" {
+            return Some(pca_stick::has_home_pc().to_string());
+        }
+        if let Some(pin) = key.strip_prefix("pca-home-setup:") {
+            return Some(pca_stick::start_home_setup(pin));
+        }
+        if key == "pca-home-setup-state" {
+            return Some(pca_stick::home_setup_state());
+        }
+        if let Some(args) = key.strip_prefix("pca-recover:") {
+            // "<home PC code>|<recovery code>": the next connection to that
+            // PC sends the recovery code, and the PIN prompt asks for the PC PIN.
+            let (id, code) = args.split_once('|').unwrap_or(("", ""));
+            let (from_code, secret) = crate::server::recovery::parse(code);
+            let id = if id.trim().is_empty() { from_code.unwrap_or_default() } else { id.trim().to_owned() };
+            if id.is_empty() || secret.len() != 20 {
+                return Some("bad-code".to_owned());
+            }
+            pca_stick::set_pending_recovery(&id, code);
+            return Some(format!("ok:{}", id));
+        }
+        if key == "pca-stick-only" {
+            return Some(pca_ipc_get("pca-stick-only").unwrap_or_else(|| "true".to_owned()));
+        }
+        if let Some(args) = key.strip_prefix("pca-stick-only-set:") {
+            // "<on|off>|<PC PIN>"
+            let (on, pin) = args.split_once('|').unwrap_or(("on", ""));
+            let req = serde_json::json!({ "on": on != "off", "pin": pin }).to_string();
+            return Some(match crate::ipc::pca_request("pca-stick-only", req) {
+                Ok(r) => r,
+                Err(e) => format!("error:{}", e),
+            });
+        }
         if let Some(id) = key.strip_prefix("pca-paired-remove:") {
             return Some(match crate::ipc::set_config("pca-paired-remove", id.to_owned()) {
                 Ok(()) => "ok".to_owned(),

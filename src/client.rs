@@ -3887,16 +3887,25 @@ impl LoginConfigHandler {
         }
         // PC Always: a paired device logs in with its key. Otherwise, with the PC
         // PIN and "Remember" ticked, it asks the home PC to pair it.
-        if let Some(key) = pca_key_for(&self.id) {
-            let (fp, _, _) = pca_device();
+        // A recovery (recovery code + PC PIN) comes before any saved key.
+        if let Some(code) = pca_pending_recovery(&self.id) {
+            let (fp, name, kind) = pca_device();
+            lr.pca_recovery_code = code;
+            lr.pca_device_fp = fp.into();
+            lr.pca_pair_name = name;
+            lr.pca_device_kind = kind.to_owned();
+        } else if let Some(key) = pca_key_for(&self.id) {
+            let (fp, _, kind) = pca_device();
             lr.password.clear();
             lr.pca_pair_key = key.into();
             lr.pca_device_fp = fp.into();
+            lr.pca_device_kind = kind.to_owned();
         } else if self.remember && !lr.password.is_empty() {
-            let (fp, name, _) = pca_device();
+            let (fp, name, kind) = pca_device();
             if !fp.is_empty() {
                 lr.pca_device_fp = fp.into();
                 lr.pca_pair_name = name;
+                lr.pca_device_kind = kind.to_owned();
             }
         }
         match self.conn_type {
@@ -4551,6 +4560,26 @@ pub fn pca_key_for(peer_id: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// A recovery code typed on this stick for home PC [peer_id], if a recovery
+/// is under way.
+fn pca_pending_recovery(peer_id: &str) -> Option<String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    return crate::pca_stick::pending_recovery(peer_id);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = peer_id;
+        None
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn pca_clear_pending_recovery(peer_id: &str) {
+    crate::pca_stick::clear_pending_recovery(peer_id);
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn pca_clear_pending_recovery(_peer_id: &str) {}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn pca_device() -> (Vec<u8>, String, &'static str) {
     let place = if crate::pca_stick::is_stick() { "stick" } else { "computer" };
@@ -4610,6 +4639,29 @@ pub fn handle_login_error(
         interface.msgbox("pca-pin-locked", "", &text, "");
         return false;
     }
+    // PC Always recovery replies (see server/recovery.rs). A failed recovery
+    // ends; it is started again from the home screen with both codes.
+    if let Some(left) = err.strip_prefix("PCA_RECOVERY_WRONG:") {
+        let id = lc.read().unwrap().id.clone();
+        pca_clear_pending_recovery(&id);
+        lc.write().unwrap().password = Default::default();
+        let text = serde_json::json!({ "left": left.parse::<u32>().unwrap_or(0) }).to_string();
+        interface.msgbox("pca-recovery-failed", "", &text, "");
+        return false;
+    }
+    if err == "PCA_NO_RECOVERY" {
+        let id = lc.read().unwrap().id.clone();
+        pca_clear_pending_recovery(&id);
+        interface.msgbox("pca-recovery-failed", "", "{\"none\":true}", "");
+        return false;
+    }
+    if err == "PCA_STICK_ONLY" {
+        let id = lc.read().unwrap().id.clone();
+        pca_clear_pending_recovery(&id);
+        lc.write().unwrap().password = Default::default();
+        interface.msgbox("pca-stick-only", "", "", "");
+        return false;
+    }
     if err == "PCA_PAIR_INVALID" {
         // Forgotten on the home PC, its PC PIN changed, or it was reinstalled:
         // drop the key and the saved PC; the PC PIN pairs it again.
@@ -4623,7 +4675,10 @@ pub fn handle_login_error(
     }
     if err == LOGIN_MSG_PASSWORD_EMPTY {
         lc.write().unwrap().password = Default::default();
-        let text = pca_pin_prompt_text(&lc.read().unwrap(), "");
+        // During a recovery the PIN prompt says what the PIN is for.
+        let id = lc.read().unwrap().id.clone();
+        let notice = if pca_pending_recovery(&id).is_some() { "recovery" } else { "" };
+        let text = pca_pin_prompt_text(&lc.read().unwrap(), notice);
         interface.msgbox("input-password", "Password Required", &text, "");
         true
     } else if err == LOGIN_MSG_PASSWORD_WRONG {

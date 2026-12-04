@@ -314,6 +314,18 @@ pub fn core_main() -> Option<CoreMainAction> {
                     .show()
                     .ok();
                 return None;
+            } else if args[0] == "--pca-install-setup" {
+                // PC Always: run elevated by a USB stick setting up this PC
+                // (see pc_always.rs). Installs if needed and records the
+                // stick's key hash.
+                if config::is_disable_installation() {
+                    return None;
+                }
+                if let Err(err) = crate::pc_always::install_for_stick(&args[1..]) {
+                    log::error!("PC Always: setup install failed: {err:#}");
+                    std::process::exit(1);
+                }
+                return None;
             } else if args[0] == "--uninstall-cert" {
                 #[cfg(windows)]
                 hbb_common::allow_err!(crate::platform::windows::uninstall_cert());
@@ -473,6 +485,15 @@ pub fn core_main() -> Option<CoreMainAction> {
             }
             println!("Installation and administrative privileges required!");
             std::process::exit(1);
+        } else if args[0] == "--pca-setup-pair" {
+            // PC Always: run by a USB stick after "--pca-install-setup".
+            // Reads {"pin", "key"} from stdin; the service sets the PC PIN and
+            // pairs the stick only if the key matches the recorded hash.
+            // Prints the service's reply as JSON.
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            println!("{}", crate::pc_always::setup_pair_from_stick(line.trim()));
+            return None;
         } else if args[0] == "--set-unlock-pin" {
             if config::Config::is_disable_unlock_pin() {
                 println!("Unlock PIN is disabled!");

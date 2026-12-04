@@ -406,6 +406,202 @@ pub fn is_paired(peer_id: &str) -> bool {
     key_for(peer_id).is_some()
 }
 
+/// Whether this stick (unlocked) is paired with any home PC yet. A stick
+/// with none is offered "Set up this PC as your home PC"; a paired stick only
+/// connects and never installs.
+pub fn has_home_pc() -> bool {
+    if !is_open() {
+        return false;
+    }
+    OPEN.lock()
+        .unwrap()
+        .as_ref()
+        .map(|o| !o.keys.is_empty())
+        .unwrap_or(false)
+}
+
+// ---------------------------------------------------------------------------
+// "Set up this PC as your home PC", from a stick that has no home PC yet.
+//
+// 1. Makes this stick's pairing key, then installs PC Always here (Windows
+//    asks for permission); the installer records only the key's hash.
+// 2. Runs the installed copy with "--pca-setup-pair": the home PC sets the PC
+//    PIN and pairs this stick only if the key matches that hash, and only
+//    while it has no paired device and no recovery code (see pc_always.rs).
+// 3. Saves the key on the stick and keeps the recovery code in memory until
+//    the setup screen has shown it once.
+
+lazy_static::lazy_static! {
+    /// {"state": "idle"|"installing"|"pairing"|"done"|"failed", ...}
+    static ref HOME_SETUP: Mutex<serde_json::Value> =
+        Mutex::new(serde_json::json!({ "state": "idle" }));
+}
+
+fn set_home_setup(v: serde_json::Value) {
+    log::info!("PC Always home setup: {}", v["state"]);
+    *HOME_SETUP.lock().unwrap() = v;
+}
+
+/// The setup's state for the UI. A finished setup's recovery code is handed
+/// out once; after that only "done" is left.
+pub fn home_setup_state() -> String {
+    let mut s = HOME_SETUP.lock().unwrap();
+    let out = s.to_string();
+    if s["state"] == "done" && s.get("code").is_some() {
+        if let Some(o) = s.as_object_mut() {
+            o.remove("code");
+        }
+    }
+    out
+}
+
+/// Starts setting up this PC as the stick's home PC with PC PIN [pin].
+/// Returns "ok" or an error word.
+pub fn start_home_setup(pin: &str) -> String {
+    if !is_stick() {
+        return "not-stick".into();
+    }
+    if !is_open() {
+        return "locked".into();
+    }
+    if has_home_pc() {
+        return "has-home-pc".into();
+    }
+    if !crate::pc_always::is_valid_pin(pin) {
+        return "bad-pin".into();
+    }
+    {
+        let s = HOME_SETUP.lock().unwrap();
+        if s["state"] == "installing" || s["state"] == "pairing" {
+            return "busy".into();
+        }
+    }
+    set_home_setup(serde_json::json!({ "state": "installing" }));
+    let pin = pin.to_owned();
+    std::thread::spawn(move || {
+        let v = run_home_setup(&pin);
+        set_home_setup(v);
+    });
+    "ok".into()
+}
+
+#[cfg(windows)]
+fn run_home_setup(pin: &str) -> serde_json::Value {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    let failed = |e: &str| serde_json::json!({ "state": "failed", "error": e });
+    // This stick's own pairing key, made here and never written anywhere but
+    // the stick's vault. The home PC only gets its hash, from the elevated
+    // installer, so only this key can finish the setup.
+    let key = randombytes(crate::server::pairing::KEY_LEN);
+    let hash = crate::server::pairing::key_hash(&key);
+    let me = match std::env::current_exe() {
+        Ok(p) => p.to_string_lossy().to_string(),
+        Err(_) => return failed("no-exe"),
+    };
+    let args = format!(
+        "--pca-install-setup {} {} {}",
+        hash,
+        hex(&device_fp()),
+        hex(device_name().as_bytes())
+    );
+    match crate::platform::windows::run_uac(&me, &args) {
+        Ok(true) => {}
+        _ => return failed("cancelled"),
+    }
+    // The install runs in its own (elevated) process; wait for it to record
+    // this stick's key hash.
+    let mut waited = 0;
+    loop {
+        if crate::platform::is_installed() {
+            let exe = crate::platform::windows::get_install_info().3;
+            let recorded = crate::pc_always::setup_file_next_to(std::path::Path::new(&exe))
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .map(|t| t.contains(&hash))
+                .unwrap_or(false);
+            if recorded {
+                break;
+            }
+        }
+        if waited >= 300 {
+            return failed("install-timeout");
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        waited += 1;
+    }
+    set_home_setup(serde_json::json!({ "state": "pairing" }));
+    let exe = crate::platform::windows::get_install_info().3;
+    let request = serde_json::json!({ "pin": pin, "key": hex(&key) }).to_string();
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut reply = String::new();
+    for _ in 0..5 {
+        let child = std::process::Command::new(&exe)
+            .arg("--pca-setup-pair")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+        if let Ok(mut child) = child {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = writeln!(stdin, "{}", request);
+            }
+            if let Ok(out) = child.wait_with_output() {
+                reply = String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .rev()
+                    .find(|l| l.trim_start().starts_with('{'))
+                    .unwrap_or_default()
+                    .to_owned();
+                if !reply.is_empty() {
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap_or_default();
+    if let Some(e) = v["error"].as_str() {
+        return failed(e);
+    }
+    let (Some(id), Some(code)) = (v["id"].as_str(), v["code"].as_str()) else {
+        return failed("no-reply");
+    };
+    save_key(id, &key);
+    if !is_paired(id) {
+        return failed("not-saved");
+    }
+    serde_json::json!({ "state": "done", "id": id, "code": code })
+}
+
+#[cfg(not(windows))]
+fn run_home_setup(_pin: &str) -> serde_json::Value {
+    serde_json::json!({ "state": "failed", "error": "windows-only" })
+}
+
+lazy_static::lazy_static! {
+    /// Recovery codes typed for a home PC, kept in memory only until that
+    /// recovery succeeds or fails: home PC code -> recovery code.
+    static ref PENDING_RECOVERY: Mutex<HashMap<String, String>> = Default::default();
+}
+
+/// Starts a recovery for home PC [peer_id]: its next login sends [code]
+/// (with the PC PIN typed in the PIN prompt).
+pub fn set_pending_recovery(peer_id: &str, code: &str) {
+    PENDING_RECOVERY
+        .lock()
+        .unwrap()
+        .insert(peer_id.to_owned(), code.to_owned());
+}
+
+pub fn pending_recovery(peer_id: &str) -> Option<String> {
+    PENDING_RECOVERY.lock().unwrap().get(peer_id).cloned()
+}
+
+pub fn clear_pending_recovery(peer_id: &str) {
+    PENDING_RECOVERY.lock().unwrap().remove(peer_id);
+}
+
 // ---------------------------------------------------------------------------
 // Windows: the stick's hardware serial, and DPAPI.
 

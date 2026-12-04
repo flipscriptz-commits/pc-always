@@ -9,6 +9,12 @@
 // A paired device logs in with its key instead of the PC PIN. The key only
 // works together with the same device fingerprint, and Remove stops it at
 // once, closing any session it has open. Changing the PC PIN removes them all.
+//
+// Each entry also records what the device is: a USB stick or an installed
+// copy. In stick-only mode (on by default) only paired sticks get in. Entries
+// paired before this was recorded have no kind, and what such a device claims
+// is never trusted: under stick-only it stays refused until it is paired
+// again through setup or recovery.
 
 use hbb_common::{
     config::Config,
@@ -23,6 +29,15 @@ use std::{
 };
 
 pub const KEY_LEN: usize = 32;
+/// Device kinds.
+pub const KIND_STICK: &str = "stick";
+pub const KIND_COMPUTER: &str = "computer";
+/// Paired with the PC PIN: the device's own claim is not trusted.
+pub const KIND_UNVERIFIED: &str = "";
+/// Login error under stick-only mode for anything but a paired stick.
+pub const ERR_STICK_ONLY: &str = "PCA_STICK_ONLY";
+/// Config option: "N" turns stick-only mode off; anything else leaves it on.
+pub const OPTION_STICK_ONLY: &str = "pca-stick-only";
 /// Login error for a key that is not (or no longer) paired.
 pub const ERR_PAIR_INVALID: &str = "PCA_PAIR_INVALID";
 const MAX_NAME: usize = 64;
@@ -39,6 +54,23 @@ pub struct Paired {
     pub device_fp: String,
     pub paired_at: u64,
     pub last_used: u64,
+    /// KIND_STICK or KIND_COMPUTER; empty for entries from before it was kept.
+    #[serde(default)]
+    pub kind: String,
+}
+
+/// Stick-only mode: only paired USB sticks may connect (on by default).
+pub fn stick_only() -> bool {
+    Config::get_option(OPTION_STICK_ONLY) != "N"
+}
+
+/// A device kind as reported by a device; anything unknown is a computer.
+pub fn clean_kind(kind: &str) -> &'static str {
+    if kind == KIND_STICK {
+        KIND_STICK
+    } else {
+        KIND_COMPUTER
+    }
 }
 
 lazy_static::lazy_static! {
@@ -63,7 +95,7 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0
 }
 
-fn key_hash(key: &[u8]) -> String {
+pub fn key_hash(key: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(b"pca-pair-key");
     h.update(key);
@@ -128,30 +160,40 @@ fn clean_name(name: &str) -> String {
     }
 }
 
-/// Pairs a device. Returns (paired id, the key to send it once).
-pub fn add(name: &str, device_fp: &[u8]) -> (String, Vec<u8>) {
+/// Pairs a device of [kind]. Returns (paired id, the key to send it once).
+pub fn add(name: &str, device_fp: &[u8], kind: &str) -> (String, Vec<u8>) {
     let key = randombytes(KEY_LEN);
+    let id = add_with_hash(name, device_fp, kind, &key_hash(&key));
+    (id, key)
+}
+
+/// Pairs a device whose key the device made itself; only its hash is known
+/// here (first setup from a stick). Returns the paired id.
+pub fn add_with_hash(name: &str, device_fp: &[u8], kind: &str, hash: &str) -> String {
     let id = hex(&randombytes(4));
     let t = now();
     let entry = Paired {
         id: id.clone(),
         name: clean_name(name),
-        key_hash: key_hash(&key),
+        key_hash: hash.to_owned(),
         device_fp: hex(device_fp),
         paired_at: t,
         last_used: t,
+        kind: if kind == KIND_STICK || kind == KIND_COMPUTER { kind } else { KIND_UNVERIFIED }
+            .to_owned(),
     };
-    log::info!("Paired a new device: {} ({})", entry.name, id);
+    log::info!("Paired a new {}: {} ({})", entry.kind, entry.name, id);
     with_store(|list| {
         // Pairing the same device again replaces its old key.
         list.retain(|p| p.device_fp != entry.device_fp);
         list.push(entry);
     });
-    (id, key)
+    id
 }
 
-/// The paired id for this key and device, if it is paired. Updates "last used".
-pub fn verify(key: &[u8], device_fp: &[u8]) -> Option<String> {
+/// The paired (id, kind) for this key and device, if it is paired. Updates
+/// "last used". The kind is the one recorded at pairing; "" for old entries.
+pub fn verify(key: &[u8], device_fp: &[u8]) -> Option<(String, String)> {
     if key.len() != KEY_LEN || device_fp.is_empty() {
         return None;
     }
@@ -162,8 +204,13 @@ pub fn verify(key: &[u8], device_fp: &[u8]) -> Option<String> {
             .iter_mut()
             .find(|p| same(p.key_hash.as_bytes(), h.as_bytes()) && p.device_fp == fp)?;
         p.last_used = now();
-        Some(p.id.clone())
+        Some((p.id.clone(), p.kind.clone()))
     })
+}
+
+/// Whether any device is paired.
+pub fn any() -> bool {
+    with_store(|list| !list.is_empty())
 }
 
 /// Paired devices for the UI, as JSON: [{id, name, paired_at, last_used}].
@@ -176,6 +223,7 @@ pub fn list_json() -> String {
                     "name": p.name,
                     "paired_at": p.paired_at,
                     "last_used": p.last_used,
+                    "kind": p.kind,
                 })
             })
             .collect()
@@ -246,5 +294,24 @@ mod tests {
         assert_eq!(key_hash(b"abc"), key_hash(b"abc"));
         assert_ne!(key_hash(b"abc"), key_hash(b"abd"));
         assert_eq!(key_hash(b"abc").len(), 64);
+    }
+
+    #[test]
+    fn unknown_kinds_are_computers() {
+        assert_eq!(clean_kind("stick"), KIND_STICK);
+        assert_eq!(clean_kind("computer"), KIND_COMPUTER);
+        assert_eq!(clean_kind(""), KIND_COMPUTER);
+        assert_eq!(clean_kind("Stick"), KIND_COMPUTER);
+    }
+
+    #[test]
+    fn old_entries_have_no_kind() {
+        // Paired before Phase 3: no kind, so stick-only mode refuses it until
+        // it is paired again through setup or recovery.
+        let p: Paired = serde_json::from_str(
+            r#"{"id":"a","name":"b","key_hash":"","device_fp":"","paired_at":1,"last_used":1}"#,
+        )
+        .unwrap();
+        assert!(p.kind.is_empty());
     }
 }

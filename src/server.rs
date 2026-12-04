@@ -74,6 +74,7 @@ mod connection;
 mod login_failure_check;
 pub(crate) mod pin_lockout;
 pub(crate) mod pairing;
+pub(crate) mod recovery;
 pub(crate) mod port_forward_mux;
 pub mod display_service;
 #[cfg(windows)]
@@ -748,6 +749,14 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         crate::platform::try_kill_broker();
         #[cfg(feature = "hwcodec")]
         scrap::hwcodec::start_check_process();
+        // PC Always: a USB stick only connects out. It never registers its own
+        // ID with the relay, sends no heartbeat and listens for nothing (LAN or
+        // direct). Outgoing connections do not need any of that. The stick's
+        // local IPC, started above on this runtime, keeps running.
+        if crate::pca_stick::is_stick() {
+            log::info!("PC Always: USB stick, not registering with the relay");
+            std::future::pending::<()>().await;
+        }
         crate::RendezvousMediator::start_all().await;
     } else {
         match crate::ipc::connect(1000, "").await {

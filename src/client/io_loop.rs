@@ -1744,6 +1744,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
                 Some(message::Union::LoginResponse(lr)) => {
                 let pca_new_key = lr.pca_pair_key.clone();
+                let pca_new_recovery_code = lr.pca_recovery_code.clone();
                 match self
                     .trusted_device
                     .respond(lr, &self.handler)
@@ -1760,6 +1761,19 @@ impl<T: InvokeUiSession> Remote<T> {
                         #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if !pca_new_key.is_empty() {
                             crate::pca_stick::save_key(&self.handler.get_id(), &pca_new_key);
+                        }
+                        // PC Always: a recovery succeeded. This stick is now the
+                        // home PC's only paired device; show the new recovery
+                        // code once.
+                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                        if !pca_new_recovery_code.is_empty() {
+                            crate::pca_stick::clear_pending_recovery(&self.handler.get_id());
+                            let text = serde_json::json!({
+                                "code": pca_new_recovery_code,
+                                "recovered": true,
+                            })
+                            .to_string();
+                            self.handler.msgbox("pca-recovery-code", "", &text, "");
                         }
                         let peer_version = pi.version.clone();
                         let peer_platform = pi.platform.clone();

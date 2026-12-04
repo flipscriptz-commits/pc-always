@@ -90,6 +90,8 @@ message LoginRequest {
   bytes pca_pair_key = 40;    // a saved pairing key: log in without the PC PIN
   bytes pca_device_fp = 41;   // fingerprint of this stick or computer
   string pca_pair_name = 42;  // sent with the PC PIN: pair this device under this name
+  string pca_device_kind = 43; // "stick" or "computer"
+  string pca_recovery_code = 44; // recovery login (with the PC PIN as password)
 }
 
 message Terminal {
@@ -158,6 +160,8 @@ message LoginResponse {
   bytes trusted_device_v2_token = 5;
   // PC Always: a new pairing key, sent once, after a right PC PIN.
   bytes pca_pair_key = 40;
+  // PC Always: after a recovery, the home PC's new recovery code, shown once.
+  string pca_recovery_code = 41;
 }
 
 message TouchScaleUpdate {
