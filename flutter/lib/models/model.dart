@@ -109,6 +109,9 @@ class CachedPeerData {
   }
 }
 
+/// PC Always: automatic reconnects before showing one error with Retry.
+const pcMaxAutoRetries = 3;
+
 class FfiModel with ChangeNotifier {
   CachedPeerData cachedPeerData = CachedPeerData();
 
@@ -129,6 +132,9 @@ class FfiModel with ChangeNotifier {
   Timer? _timer;
   Timer? _restartReconnectDelayTimer;
   var _reconnects = 1;
+
+  /// PC Always: automatic reconnects done since the session last worked.
+  var _pcAutoRetries = 0;
   DateTime? _offlineReconnectStartTime;
   bool _androidDocumentPickerActive = false;
   bool _androidDocumentPickerInterruptedConnection = false;
@@ -1115,18 +1121,32 @@ class FfiModel with ChangeNotifier {
           closeConnection();
         };
       }
-      msgBox(sessionId, type, title, text, link, dialogManager,
+      // PC Always: after [pcMaxAutoRetries] failed tries, stop retrying
+      // and show one error with a Retry button (no flashing in and out).
+      final autoRetry = hasRetry && _pcAutoRetries < pcMaxAutoRetries;
+      msgBox(
+          sessionId,
+          type,
+          title,
+          hasRetry && !autoRetry
+              ? "Couldn't connect after $pcMaxAutoRetries tries. $text"
+              : text,
+          link,
+          dialogManager,
           hasCancel: hasCancel,
           reconnect: hasRetry ? reconnect : null,
-          reconnectTimeout: hasRetry ? _reconnects : null,
+          reconnectTimeout: hasRetry ? (autoRetry ? _reconnects : -1) : null,
           onSubmit: onSubmit);
     }
     _timer?.cancel();
-    if (hasRetry) {
+    if (hasRetry && _pcAutoRetries < pcMaxAutoRetries) {
+      _pcAutoRetries++;
       _timer = Timer(Duration(seconds: _reconnects), () {
         reconnect(dialogManager, sessionId, false);
       });
       _reconnects *= 2;
+    } else if (hasRetry) {
+      // Stopped: only the Retry button reconnects now.
     } else {
       _reconnects = 1;
       _offlineReconnectStartTime = null;
@@ -1488,6 +1508,7 @@ class FfiModel with ChangeNotifier {
       }
       if (displays.isNotEmpty) {
         _reconnects = 1;
+        _pcAutoRetries = 0;
         _offlineReconnectStartTime = null;
         resetRestartReconnectState();
         waitForFirstImage.value = true;

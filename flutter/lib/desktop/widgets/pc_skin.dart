@@ -15,6 +15,7 @@ class PcSkin {
     required this.onAccent,
     this.accent2,
     this.bgAsset,
+    this.titleBar,
   });
 
   final String id;
@@ -35,6 +36,16 @@ class PcSkin {
   /// Background picture (an SVG asset) drawn instead of the network pattern.
   final String? bgAsset;
 
+  /// The title bar (the strip that moves the window). Null: the background,
+  /// darker and faintly tinted with the accent.
+  final Color? titleBar;
+
+  /// The title bar's colour: darker than the window, so it is clear where to
+  /// grab it.
+  Color get bar =>
+      titleBar ??
+      Color.lerp(Color.lerp(bg, accent, .07)!, Colors.black, .38)!;
+
   static const _ink = Color(0xFF0B0B0C);
 
   /// The default: deep navy, light diagonal streaks, a blue gradient Connect.
@@ -45,7 +56,8 @@ class PcSkin {
       accent: Color(0xFF55ACEE),
       accent2: Color(0xFF4267B2),
       onAccent: Colors.white,
-      bgAsset: 'assets/pc_electric_bg.svg');
+      bgAsset: 'assets/pc_electric_bg.svg',
+      titleBar: Color(0xFF030C1E));
   static const yellow = PcSkin(
       id: 'yellow',
       name: 'Black & Yellow',
@@ -111,6 +123,17 @@ class PcSkin {
     } catch (_) {
       _current = electricBlue;
     }
+    applyFrame();
+  }
+
+  /// Windows 11 draws a 1px frame line along the window's top edge: give it
+  /// the title bar's colour, so no thin white line shows.
+  static void applyFrame() {
+    try {
+      final c = _current.bar.value & 0xFFFFFF;
+      bind.mainSetCommon(
+          key: 'pca-frame-color', value: c.toRadixString(16).padLeft(6, '0'));
+    } catch (_) {}
   }
 
   /// Applies [skin] at once and remembers it.
@@ -119,6 +142,7 @@ class PcSkin {
     _current = skin;
     generation++;
     _rebuildAll();
+    applyFrame();
     await bind.mainSetLocalOption(key: _key, value: skin.id);
   }
 

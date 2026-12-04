@@ -35,15 +35,16 @@ class PcColors {
   static Color get hover => PcSkin.lift(.057);
   static Color get edge => PcSkin.lift(.114);
   static Color get border => PcSkin.lift(.13);
-  static const text = Color(0xFFE0E0E0);
-  static const muted = Color(0xFF9A9A9A);
-  static const grey = Color(0xFF8E8E8E);
+  // Brighter than before, for readability on every skin.
+  static const text = Color(0xFFF0F0F0);
+  static const muted = Color(0xFFB8B8B8);
+  static const grey = Color(0xFFADADAD);
 
   /// Headings and the codes.
   static const strong = Colors.white;
 
   /// Body text in cards and dialogs.
-  static const soft = Color(0xFFC8C8C8);
+  static const soft = Color(0xFFDDDDDD);
 
   /// Placeholder text.
   static const hint = Color(0xFF3A3A3A);
@@ -330,9 +331,11 @@ class _PcWifiMarkState extends State<PcWifiMark>
 
 /// Paints "PC" in the accent, then a 1px white edge just inside the letters.
 class _PcLettersPainter extends CustomPainter {
-  _PcLettersPainter(this.style) : skin = PcSkin.generation;
+  _PcLettersPainter(this.style, {this.bright = false})
+      : skin = PcSkin.generation;
   final TextStyle style;
   final int skin;
+  final bool bright;
 
   TextPainter _layout(Paint paint) => TextPainter(
       text: TextSpan(text: 'PC', style: style.copyWith(foreground: paint)),
@@ -341,7 +344,16 @@ class _PcLettersPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    _layout(Paint()..color = PcColors.accent).paint(canvas, Offset.zero);
+    final fill = bright
+        ? Color.lerp(PcColors.accent, Colors.white, .18)!
+        : PcColors.accent;
+    if (bright) {
+      _layout(Paint()
+            ..color = PcColors.accent.withOpacity(.55)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5))
+          .paint(canvas, Offset.zero);
+    }
+    _layout(Paint()..color = fill).paint(canvas, Offset.zero);
     final f = style.fontSize ?? 70;
     canvas.saveLayer(
         Rect.fromLTWH(-f * .2, -f * .2, size.width + f * .6, size.height + f * .4),
@@ -367,10 +379,14 @@ class _PcLettersPainter extends CustomPainter {
 }
 
 class PcAlwaysLogo extends StatelessWidget {
-  const PcAlwaysLogo({Key? key, this.scale = 1}) : super(key: key);
+  const PcAlwaysLogo({Key? key, this.scale = 1, this.bright = false})
+      : super(key: key);
 
   /// 1 = the original header size.
   final double scale;
+
+  /// Brighter letters and Wi-Fi mark, with a soft glow (the title bar).
+  final bool bright;
 
   static const _tracking = .32;
 
@@ -397,6 +413,9 @@ class PcAlwaysLogo extends StatelessWidget {
       letterSpacing: alwaysSize * _tracking,
       height: 1.0,
       color: Colors.white,
+      shadows: bright
+          ? [Shadow(color: Colors.white.withOpacity(.35), blurRadius: 6)]
+          : null,
     );
     final tp = TextPainter(
         text: TextSpan(text: 'PC', style: pcStyle),
@@ -421,7 +440,8 @@ class PcAlwaysLogo extends StatelessWidget {
                 children: [
                   Text('PC', style: pcStyle.copyWith(color: Colors.transparent)),
                   Positioned.fill(
-                      child: CustomPaint(painter: _PcLettersPainter(pcStyle))),
+                      child: CustomPaint(
+                          painter: _PcLettersPainter(pcStyle, bright: bright))),
                 ],
               ),
             ),
@@ -446,7 +466,7 @@ class PcAlwaysLogo extends StatelessWidget {
         Positioned(
           left: pcAdvance + 17 * k - PcWifiMark.dotOffset.dx * mark,
           top: baseline - 31 * k - PcWifiMark.dotOffset.dy * mark,
-          child: PcWifiMark(scale: mark, opacity: .75),
+          child: PcWifiMark(scale: mark, opacity: bright ? 1 : .75),
         ),
       ],
     );
@@ -711,7 +731,7 @@ class _PcMenuRowState extends State<_PcMenuRow> {
           child: Text(widget.label,
               style: TextStyle(
                   fontFamily: kPcUiFont,
-                  fontSize: 13.5,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w500,
                   color: color)),
         ),
@@ -1062,9 +1082,39 @@ class _PcPinNote extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Bottom-left status bar: "● Ready | 🔒 Encrypted", from the real status.
-// "Not encrypted" (orange) if a live connection is not encrypted; no lock
-// part while not connected to the server.
+// Bottom-left status: one dot. Green (no text) only when this PC's service is
+// running and registered with the relay; red with a short reason otherwise.
+// A red "Not encrypted" warning if a live connection is not encrypted.
+//
+// The status comes from the service over the local pipe: "-1" no pipe (the
+// service is not running), "0" running but not registered with the relay,
+// "1" registered (the relay answered recently).
+
+/// Seconds after start-up during which "not registered yet" is shown as
+/// "Connecting…" rather than an error.
+const kPcStatusGraceSecs = 15;
+
+/// (green, reason) for the home status dot. [reason] is empty when green.
+(bool, String) pcHomeStatus({
+  required bool stick,
+  required bool installed,
+  required bool stopped,
+  required int status,
+  required int secsSinceStart,
+}) {
+  if (stick) return (true, '');
+  if (!installed) return (false, 'Not installed');
+  if (stopped || status < 0) return (false, 'Service not running');
+  if (status == 0) {
+    return (
+      false,
+      secsSinceStart < kPcStatusGraceSecs ? 'Connecting…' : "Can't reach server"
+    );
+  }
+  return (true, '');
+}
+
+final _pcStarted = DateTime.now();
 
 class PcStatusCorner extends StatefulWidget {
   const PcStatusCorner({Key? key, this.small = false}) : super(key: key);
@@ -1077,16 +1127,21 @@ class PcStatusCorner extends StatefulWidget {
 }
 
 class _PcStatusCornerState extends State<PcStatusCorner> {
+  Timer? _grace;
 
   @override
   void initState() {
     super.initState();
     rustDeskWinManager.registerActiveWindowListener(_onWindowsChanged);
     _onWindowsChanged();
+    // Re-check once the start-up grace period is over.
+    _grace = Timer(const Duration(seconds: kPcStatusGraceSecs + 1),
+        () => mounted ? setState(() {}) : null);
   }
 
   @override
   void dispose() {
+    _grace?.cancel();
     rustDeskWinManager.unregisterActiveWindowListener(_onWindowsChanged);
     super.dispose();
   }
@@ -1099,77 +1154,68 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
     final small = widget.small;
     final textStyle = TextStyle(
         fontFamily: kPcUiFont,
-        fontSize: small ? 12 : 13.5,
-        fontWeight: FontWeight.w500,
-        color: PcColors.text);
+        fontSize: small ? 13 : 14.5,
+        fontWeight: FontWeight.w600,
+        color: PcColors.strong);
     return Obx(() {
       final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
           Get.find<RxBool>(tag: 'stop-service').value;
-      final status = stateGlobal.svcStatus.value;
-      // A warning when a live connection is not encrypted.
-      final unencrypted =
-          !stopped && pcLinkState() == PcLinkState.notEncrypted;
-
-      final Color dot;
-      final String label;
-      if (stopped) {
-        dot = kColorWarn;
-        label = translate('Service is not running');
-      } else if (status == SvcStatus.connecting) {
-        dot = kColorWarn;
-        label = translate('connecting_status');
-      } else if (status == SvcStatus.ready) {
-        dot = PcColors.green;
-        label = translate('Ready');
-      } else {
-        dot = const Color(0xFFE04F5F);
-        label = translate('not_ready_status');
-      }
-
-      final ready = !stopped && status == SvcStatus.ready;
-      final sep = Padding(
-        padding: EdgeInsets.symmetric(horizontal: small ? 7 : 9),
-        child: Container(width: 1, height: small ? 11 : 13, color: PcColors.border),
+      final svc = stateGlobal.svcStatus.value;
+      final (green, reason) = pcHomeStatus(
+        stick: pcIsPortable(),
+        installed: bind.mainIsInstalled(),
+        stopped: stopped,
+        status: svc == SvcStatus.ready
+            ? 1
+            : svc == SvcStatus.connecting
+                ? 0
+                : -1,
+        secsSinceStart: DateTime.now().difference(_pcStarted).inSeconds,
       );
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: small ? 8 : 9.5,
-            height: small ? 8 : 9.5,
-            decoration: BoxDecoration(
-              color: dot,
-              shape: BoxShape.circle,
-              boxShadow: [BoxShadow(color: dot.withOpacity(.7), blurRadius: 8)],
+      final unencrypted = pcLinkState() == PcLinkState.notEncrypted;
+      const red = Color(0xFFE5484D);
+      final dot = green ? PcColors.green : red;
+      return Tooltip(
+        message: green
+            ? (pcIsPortable()
+                ? 'Ready to connect'
+                : 'Online: the PC Always service is running and the server can reach this PC')
+            : reason,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: small ? 9 : 10,
+              height: small ? 9 : 10,
+              decoration: BoxDecoration(
+                color: dot,
+                shape: BoxShape.circle,
+                boxShadow: [BoxShadow(color: dot.withOpacity(.7), blurRadius: 8)],
+              ),
             ),
-          ),
-          const SizedBox(width: 7),
-          Text(label, style: textStyle),
-          if (stopped) ...[
-            const SizedBox(width: 10),
-            InkWell(
-              onTap: () => start_service(true),
-              child: Text(translate('Start service'),
-                  style: textStyle.copyWith(
-                      color: PcColors.accent,
-                      decoration: TextDecoration.underline)),
-            ),
+            if (reason.isNotEmpty) ...[
+              const SizedBox(width: 7),
+              Text(reason, style: textStyle.copyWith(color: red)),
+            ],
+            if (stopped && pcIsPortable() == false && bind.mainIsInstalled()) ...[
+              const SizedBox(width: 10),
+              InkWell(
+                onTap: () => start_service(true),
+                child: Text(translate('Start service'),
+                    style: textStyle.copyWith(
+                        color: PcColors.accent,
+                        decoration: TextDecoration.underline)),
+              ),
+            ],
+            if (unencrypted) ...[
+              const SizedBox(width: 12),
+              Icon(Icons.warning_amber_rounded,
+                  size: small ? 14 : 16, color: red),
+              const SizedBox(width: 4),
+              Text('Not encrypted', style: textStyle.copyWith(color: red)),
+            ],
           ],
-          if (unencrypted) ...[
-            sep,
-            Icon(Icons.lock_open_rounded,
-                size: small ? 12 : 14, color: kColorWarn),
-            const SizedBox(width: 5),
-            Text('Not encrypted',
-                style: textStyle.copyWith(color: kColorWarn)),
-          ] else if (ready) ...[
-            sep,
-            Icon(Icons.lock_rounded,
-                size: small ? 12 : 14, color: PcColors.accent),
-            const SizedBox(width: 5),
-            Text('Encrypted', style: textStyle),
-          ],
-        ],
+        ),
       );
     });
   }
@@ -1712,11 +1758,81 @@ class PcAmbientGlow extends StatelessWidget {
   }
 }
 
+/// A soft, faint beam of light from just under the title bar down towards the
+/// code field, tinted with the skin's accent. Fills its box: narrow at the
+/// top, wider and fading out at the bottom.
+class PcLightBeam extends StatelessWidget {
+  const PcLightBeam({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    // Clipped to its own box, so its blur never spills up into the title bar.
+    return IgnorePointer(
+      child: ClipRect(
+        child: ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 6),
+          child: CustomPaint(
+              painter: _PcBeamPainter(PcColors.accent, PcSkin.generation)),
+        ),
+      ),
+    );
+  }
+}
+
+class _PcBeamPainter extends CustomPainter {
+  _PcBeamPainter(this.color, this.skin);
+  final Color color;
+  final int skin;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final top = size.width * .05;
+    final bottom = size.width * .19;
+    final path = Path()
+      ..moveTo(cx - top, 0)
+      ..lineTo(cx + top, 0)
+      ..lineTo(cx + bottom, size.height)
+      ..lineTo(cx - bottom, size.height)
+      ..close();
+    final light = Color.lerp(color, Colors.white, .35)!;
+    canvas.drawPath(
+        path,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              light.withOpacity(.10),
+              light.withOpacity(.045),
+              light.withOpacity(0),
+            ],
+            stops: const [0, .55, 1],
+          ).createShader(Offset.zero & size));
+  }
+
+  @override
+  bool shouldRepaint(_PcBeamPainter old) =>
+      old.color != color || old.skin != skin;
+}
+
 /// Centred screens (Passcode, PC PIN setup): scroll without a scrollbar next
 /// to the card.
 Widget pcScrollNoBar(BuildContext context, Widget child) => ScrollConfiguration(
     behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
     child: child);
+
+/// Centred screens (Passcode): [child] centred in the window; when the window
+/// is too small it scrolls, with the scrollbar at the window's right edge
+/// (not next to the card).
+Widget pcCentredScroll(Widget child) => LayoutBuilder(
+    builder: (context, c) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                minWidth: c.maxWidth, minHeight: c.maxHeight),
+            child: Center(child: child),
+          ),
+        ));
 
 
 /// This PC's own code with a copy button, so someone else can enter it to connect.
@@ -1795,7 +1911,7 @@ class PcOwnCode extends StatelessWidget {
   const PcOwnCode({Key? key}) : super(key: key);
 
   /// Small line under the Connect button, in both window sizes.
-  static const height = 28.0;
+  static const height = 32.0;
 
   @override
   Widget build(BuildContext context) {
@@ -1811,14 +1927,14 @@ class PcOwnCode extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontFamily: kPcUiFont,
-                    fontSize: 11.5,
-                    color: PcColors.muted)),
+                    fontSize: 13,
+                    color: PcColors.soft)),
           ),
         ),
       );
     }
     final id = gFFI.serverModel.serverId;
-    const codeSize = 14.5;
+    const codeSize = 17.5;
     return SizedBox(
       height: height,
       child: ValueListenableBuilder<TextEditingValue>(
@@ -1833,8 +1949,9 @@ class PcOwnCode extends StatelessWidget {
                 Text('Your code:',
                     style: TextStyle(
                         fontFamily: kPcUiFont,
-                        fontSize: 13,
-                        color: PcColors.soft)),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: PcColors.text)),
                 const SizedBox(width: 8),
                 SelectableText(code.isEmpty ? '…' : code,
                     style: const TextStyle(
@@ -1869,8 +1986,8 @@ class PcOwnCode extends StatelessWidget {
                 Text('share this',
                     style: TextStyle(
                         fontFamily: kPcUiFont,
-                        fontSize: 11,
-                        color: PcColors.muted)),
+                        fontSize: 13,
+                        color: PcColors.soft)),
               ],
             ),
           );
@@ -1932,15 +2049,26 @@ class PcWindowDragArea extends StatelessWidget {
   }
 }
 
+/// The title bar's colour (the skin's, darker than the window), drawn under
+/// the home page's content and the caption strip.
+class PcTitleBarBackground extends StatelessWidget {
+  const PcTitleBarBackground({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) =>
+      IgnorePointer(child: ColoredBox(color: PcSkin.current.bar));
+}
+
 /// Height of the frameless home screen's top strip (drag area and window buttons).
-const double kPcCaptionHeight = 30;
+const double kPcCaptionHeight = 46;
 
 /// Width taken by the minimize, maximize and close buttons in the top-right
 /// corner.
 const double kPcCaptionButtonsWidth = 3 * 34 + 6;
 
-/// The strip's small logo: about 19px tall (1 = the original 70px header logo).
-const double kPcCaptionLogoScale = .27;
+/// The strip's logo, at its original proportions (1 = the original 70px
+/// header logo): "PC" about 32px tall, "ALWAYS" easy to read.
+const double kPcCaptionLogoScale = .46;
 
 /// The home screen has no title bar: this strip along the top moves the window
 /// (Windows snap included, as it uses the system move), double-click
@@ -1992,8 +2120,14 @@ class _PcCaptionStripState extends State<PcCaptionStrip> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Container(
       height: kPcCaptionHeight,
+      // A faint line under it; the bar's colour is painted by the home page
+      // under its content (see PcTitleBarBackground), so the gear stays visible.
+      decoration: BoxDecoration(
+        border: Border(
+            bottom: BorderSide(color: PcColors.accent.withOpacity(.18))),
+      ),
       child: Row(
         children: [
           Expanded(
@@ -2012,7 +2146,9 @@ class _PcCaptionStripState extends State<PcCaptionStrip> with WindowListener {
                 top: 0,
                 bottom: 0,
                 child: IgnorePointer(
-                  child: Center(child: PcAlwaysLogo(scale: kPcCaptionLogoScale)),
+                  child: Center(
+                      child: PcAlwaysLogo(
+                          scale: kPcCaptionLogoScale, bright: true)),
                 ),
               ),
             ]),
@@ -2224,15 +2360,24 @@ class _PcStatusDotState extends State<PcStatusDot> {
 
 /// Home PC: whether Stick-only mode is on. Sharing this PC needs it off, so
 /// "Share this PC" is greyed out while it is on.
-final pcStickOnlyOn = ValueNotifier<bool>(true);
+final pcStickOnlyOn = ValueNotifier<bool>(false);
+
+/// Home PC: "on", "off", "needs-setup" (no recovery code yet: "Finish setup")
+/// or "unknown".
+final pcStickOnlyState = ValueNotifier<String>('unknown');
 
 const kPcShareNeedsStickOnlyOff = 'Turn off Stick-only mode to share this PC.';
+const kPcFinishSetupNote = 'Finish setup to turn on Stick-only mode';
+
+void pcSetStickOnlyState(String state) {
+  pcStickOnlyState.value = state;
+  pcStickOnlyOn.value = state == 'on';
+}
 
 Future<void> pcRefreshStickOnly() async {
   if (pcIsPortable()) return;
   try {
-    pcStickOnlyOn.value =
-        await bind.mainGetCommon(key: 'pca-stick-only') != 'false';
+    pcSetStickOnlyState(await bind.mainGetCommon(key: 'pca-stick-only'));
   } catch (_) {}
 }
 
@@ -2305,7 +2450,7 @@ class _PcSideMenuState extends State<PcSideMenu>
   bool _needsHome = false;
 
   void _checkHome() {
-    if (widget.onShare != null) {
+    if (widget.onShare != null || widget.onStickOnly != null) {
       pcRefreshStickOnly().then((_) {
         if (mounted) setState(() {});
       });
@@ -2416,8 +2561,14 @@ class _PcSideMenuState extends State<PcSideMenu>
                   if (widget.onChangePin != null)
                     _item(Icons.pin_outlined, 'Change PC PIN', widget.onChangePin!),
                   if (widget.onStickOnly != null)
-                    _item(Icons.verified_user_outlined, 'Stick-only mode',
-                        widget.onStickOnly!),
+                    pcStickOnlyState.value == 'needs-setup'
+                        ? _PcPanelItem(
+                            icon: Icons.verified_user_outlined,
+                            label: 'Finish setup',
+                            note: kPcFinishSetupNote,
+                            onTap: () => _run(widget.onStickOnly!))
+                        : _item(Icons.verified_user_outlined, 'Stick-only mode',
+                            widget.onStickOnly!),
                   if (widget.onSetupHome != null && _needsHome)
                     _item(Icons.home_outlined, 'Set up this PC as your home PC',
                         widget.onSetupHome!),
@@ -2686,7 +2837,7 @@ class _PcSwitchRow extends StatelessWidget {
               child: Text(label,
                   style: const TextStyle(
                       fontFamily: kPcUiFont,
-                      fontSize: 13.5,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w500,
                       color: PcColors.text)),
             ),
@@ -2737,7 +2888,7 @@ class _PcPanelItemState extends State<_PcPanelItem> {
             Text(widget.label,
                 style: TextStyle(
                     fontFamily: kPcUiFont,
-                    fontSize: 13.5,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w500,
                     color: color)),
             if (widget.note != null) ...[
@@ -2773,12 +2924,24 @@ class _PcPanelItemState extends State<_PcPanelItem> {
             Icon(widget.icon, size: 17, color: color),
             const SizedBox(width: 11),
             Expanded(
-              child: Text(widget.label,
-                  style: TextStyle(
-                      fontFamily: kPcUiFont,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w500,
-                      color: color)),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.label,
+                        style: TextStyle(
+                            fontFamily: kPcUiFont,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w500,
+                            color: color)),
+                    if (widget.note != null) ...[
+                      const SizedBox(height: 3),
+                      Text(widget.note!,
+                          style: TextStyle(
+                              fontFamily: kPcUiFont,
+                              fontSize: 12,
+                              color: PcColors.accent)),
+                    ],
+                  ]),
             ),
           ]),
         ),

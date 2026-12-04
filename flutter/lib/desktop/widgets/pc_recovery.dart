@@ -241,8 +241,26 @@ void showPcHomeSetup(BuildContext context) {
       builder: (_) => const PcRoomy(child: _PcHomeSetup()));
 }
 
+/// After the stick is unlocked: if the home PC's "Finish setup" started this
+/// copy, finish it now (pair, show the recovery code once).
+Future<void> pcMaybeFinishSetup(BuildContext context) async {
+  try {
+    if (await bind.mainGetCommon(key: 'pca-finish-pending') != 'true') return;
+  } catch (_) {
+    return;
+  }
+  if (!context.mounted) return;
+  showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PcRoomy(child: _PcHomeSetup(finish: true)));
+}
+
 class _PcHomeSetup extends StatefulWidget {
-  const _PcHomeSetup();
+  const _PcHomeSetup({this.finish = false});
+
+  /// "Finish setup" from the home PC: no PIN here, it was typed there.
+  final bool finish;
 
   @override
   State<_PcHomeSetup> createState() => _PcHomeSetupState();
@@ -256,6 +274,22 @@ class _PcHomeSetupState extends State<_PcHomeSetup> {
   String _code = '';
   Timer? _poll;
 
+  /// PC Always is already installed here (e.g. from the MSI): the PC PIN is
+  /// this PC's existing one (if it has one), typed once.
+  bool _installed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.finish) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _startFinish());
+    } else {
+      bind.mainGetCommon(key: 'pca-home-installed').then((v) {
+        if (mounted) setState(() => _installed = v == 'true');
+      });
+    }
+  }
+
   @override
   void dispose() {
     _poll?.cancel();
@@ -263,13 +297,24 @@ class _PcHomeSetupState extends State<_PcHomeSetup> {
   }
 
   static String _failText(String e) {
+    if (e.startsWith('wrong-pin:')) {
+      return '${pcWrongCodeText('PC PIN', int.tryParse(e.substring(10)) ?? 99)}. '
+          'Use the PC PIN this PC already has.';
+    }
+    if (e.startsWith('locked:')) {
+      return 'Too many wrong PC PINs. Try again in '
+          '${pcLockTime(int.tryParse(e.substring(7)) ?? 60)}.';
+    }
     switch (e) {
+      case 'finish-expired':
+        return 'Finish setup timed out. On the home PC, choose Finish setup '
+            'again.';
       case 'cancelled':
         return 'Windows did not get permission to install. Try again and '
             'choose Yes.';
       case 'already-set-up':
-        return 'This PC is already a home PC with paired sticks or a recovery '
-            'code. Use a paired stick, or "Recover access".';
+        return 'This PC is already set up as a home PC. Use a paired stick, '
+            'or "Recover access".';
       case 'install-timeout':
         return 'Installing took too long. Try again.';
       case 'no-service':
@@ -286,6 +331,19 @@ class _PcHomeSetupState extends State<_PcHomeSetup> {
       _status = 'Installing PC Always on this PC…';
     });
     final r = await bind.mainGetCommon(key: 'pca-home-setup:$_pin');
+    _afterStart(r);
+  }
+
+  Future<void> _startFinish() async {
+    setState(() {
+      _step = 'working';
+      _status = 'Pairing this USB stick…';
+    });
+    _afterStart(await bind.mainGetCommon(key: 'pca-finish-start'));
+  }
+
+  void _afterStart(String r) {
+    if (!mounted) return;
     if (r != 'ok') {
       setState(() {
         _step = 'failed';
@@ -331,14 +389,25 @@ class _PcHomeSetupState extends State<_PcHomeSetup> {
           key: const ValueKey('pin'),
           icon: Icons.home_outlined,
           title: 'Set up this PC as your home PC',
-          subtitle: 'Choose a 6-digit PC PIN. This stick connects to this PC '
-              'from anywhere. Windows will ask for permission to install.',
-          button: 'Next',
-          onSubmit: (pin) => setState(() {
-            _pin = pin;
-            _error = '';
-            _step = 'confirm';
-          }),
+          subtitle: _installed
+              ? "PC Always is already installed here. Enter this PC's PC PIN "
+                  '(or choose one if it has none yet). Windows will ask for '
+                  'permission.'
+              : 'Choose a 6-digit PC PIN. This stick connects to this PC '
+                  'from anywhere. Windows will ask for permission to install.',
+          button: _installed ? 'Set up' : 'Next',
+          onSubmit: (pin) {
+            if (_installed) {
+              _pin = pin;
+              _start();
+              return;
+            }
+            setState(() {
+              _pin = pin;
+              _error = '';
+              _step = 'confirm';
+            });
+          },
           onCancel: () => Navigator.of(context).pop(),
         );
       case 'confirm':
@@ -490,50 +559,93 @@ class _PcStickOnly extends StatefulWidget {
 }
 
 class _PcStickOnlyState extends State<_PcStickOnly> {
-  bool? _on;
+  /// "on", "off", "needs-setup" (no recovery code yet), or null while loading.
+  String? _state;
   String _error = '';
+  bool _waitingForStick = false;
 
   @override
   void initState() {
     super.initState();
     bind.mainGetCommon(key: 'pca-stick-only').then((v) {
-      if (mounted) setState(() => _on = v != 'false');
+      if (mounted) setState(() => _state = v);
     });
   }
 
-  Future<void> _submit(String pin) async {
-    final want = !(_on ?? true);
+  String _pinError(String r) {
+    if (r.startsWith('PCA_PIN_WRONG:')) {
+      return pcWrongCodeText(
+          'PC PIN', int.tryParse(r.substring('PCA_PIN_WRONG:'.length)) ?? 99);
+    }
+    if (r.startsWith('PCA_PIN_LOCKED:')) return 'Too many tries. Try again later.';
+    if (r == 'no-stick') {
+      return 'Plug in your PC Always USB stick, then try again.';
+    }
+    if (r == 'already-set-up') return 'Setup is already finished.';
+    return "Couldn't do it. Check that PC Always is running.";
+  }
+
+  Future<void> _toggle(String pin) async {
+    final want = _state != 'on';
     final r = await bind.mainGetCommon(
         key: 'pca-stick-only-set:${want ? 'on' : 'off'}|$pin');
     if (!mounted) return;
     if (r == 'ok') {
-      pcStickOnlyOn.value = want;
+      pcSetStickOnlyState(want ? 'on' : 'off');
       Navigator.of(context).pop();
       pcShowNotice(want ? 'Stick-only mode is on' : 'Stick-only mode is off');
       return;
     }
-    setState(() {
-      if (r.startsWith('PCA_PIN_WRONG:')) {
-        _error = pcWrongCodeText(
-            'PC PIN', int.tryParse(r.substring('PCA_PIN_WRONG:'.length)) ?? 99);
-      } else if (r.startsWith('PCA_PIN_LOCKED:')) {
-        _error = 'Too many tries. Try again later.';
-      } else {
-        _error = "Couldn't change it. Check that PC Always is running.";
-      }
-    });
+    setState(() => _error = _pinError(r));
+  }
+
+  Future<void> _finish(String pin) async {
+    final r = await bind.mainGetCommon(key: 'pca-finish-setup:$pin');
+    if (!mounted) return;
+    if (r == 'ok') {
+      setState(() => _waitingForStick = true);
+      return;
+    }
+    setState(() => _error = _pinError(r));
   }
 
   @override
   Widget build(BuildContext context) {
-    final on = _on;
-    if (on == null) {
+    final state = _state;
+    if (state == null) {
       return _card(Icons.usb_rounded, 'Stick-only mode', [
         Center(
             child: CircularProgressIndicator(
                 strokeWidth: 3, color: PcColors.accent)),
       ]);
     }
+    if (_waitingForStick) {
+      return _card(Icons.usb_rounded, 'Finish on your USB stick', [
+        Text(
+            'PC Always is opening from your USB stick. Unlock it there: it pairs '
+            'the stick, shows your recovery code once, and turns on Stick-only '
+            'mode.\n\nIf PC Always was already open from the stick, close it and '
+            'choose Finish setup again.',
+            textAlign: TextAlign.center,
+            style: _body()),
+        const SizedBox(height: 16),
+        _mainButton('OK', () => Navigator.of(context).pop()),
+      ]);
+    }
+    if (state == 'needs-setup') {
+      return PcCodeCard(
+        icon: Icons.usb_rounded,
+        title: 'Finish setup',
+        subtitle: 'Finish setup to turn on Stick-only mode. Plug in your PC '
+            'Always USB stick and enter this PC\'s PC PIN. The stick is paired, '
+            'you get a recovery code, and only paired sticks can connect.',
+        button: 'Finish setup',
+        error: _error,
+        onSubmit: _finish,
+        onCancel: () => Navigator.of(context).pop(),
+      );
+    }
+    final on = state == 'on';
     return PcCodeCard(
       icon: Icons.usb_rounded,
       title: on ? 'Stick-only mode is on' : 'Stick-only mode is off',
@@ -544,7 +656,7 @@ class _PcStickOnlyState extends State<_PcStickOnly> {
               'PIN to turn it on.',
       button: on ? 'Turn off' : 'Turn on',
       error: _error,
-      onSubmit: _submit,
+      onSubmit: _toggle,
       onCancel: () => Navigator.of(context).pop(),
     );
   }

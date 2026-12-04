@@ -67,7 +67,10 @@ class _PcAboutDialog extends StatelessWidget {
               const SizedBox(height: 16),
               FutureBuilder<String>(
                 future: bind.mainGetVersion(),
-                builder: (context, v) => _row('Version', v.data ?? '…'),
+                // The version, build and commit together, so two builds of
+                // the same version can be told apart at a glance.
+                builder: (context, v) => _row('Version',
+                    '${v.data ?? '…'} · build $kPcBuildNumber · $kPcCommit'),
               ),
               _row('Build', kPcBuildNumber),
               _row('Commit', kPcCommit),

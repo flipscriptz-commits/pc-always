@@ -30,6 +30,9 @@ Timer? _timer;
 /// not saved then, so the app still reopens as the bar.
 bool get pcRoomGrown => _before != null;
 
+/// While grown: the home size to remember (the size from before it grew).
+Size? get pcHomeSizeWhileGrown => _before?.size;
+
 /// [holder] (a screen or dialog) needs at least [size] while it is open.
 /// The window grows at once (never a clipped first look); the returned
 /// future completes when it has.

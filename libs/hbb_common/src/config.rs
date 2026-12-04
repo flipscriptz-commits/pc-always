@@ -1412,6 +1412,21 @@ impl Config {
         config.store();
     }
 
+    /// PC Always: keeps this PC's identity (code and key pair) from [existing]
+    /// when it has one, so importing settings on a reinstall never replaces
+    /// the key the relay knows for this code. Returns whether it kept it.
+    pub fn keep_identity_from(&mut self, existing: &Config) -> bool {
+        if existing.key_pair.0.is_empty() || (existing.id.is_empty() && existing.enc_id.is_empty()) {
+            return false;
+        }
+        self.id = existing.id.clone();
+        self.enc_id = existing.enc_id.clone();
+        self.key_pair = existing.key_pair.clone();
+        self.key_confirmed = existing.key_confirmed;
+        self.keys_confirmed = existing.keys_confirmed.clone();
+        true
+    }
+
     pub fn get_key_pair() -> KeyPair {
         // lock here to make sure no gen_keypair more than once
         // no use of CONFIG directly here to ensure no recursive calling in Config::load because of password dec which calling this function
@@ -3322,6 +3337,26 @@ impl Status {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn reinstall_keeps_the_pcs_code_and_key() {
+        let mut existing = Config::default();
+        existing.id = "***REMOVED***".to_owned();
+        existing.key_pair = (vec![1, 2, 3], vec![4, 5, 6]);
+        existing.key_confirmed = true;
+        let mut imported = Config::default();
+        imported.id = "999999999".to_owned();
+        imported.key_pair = (vec![9], vec![9]);
+        assert!(imported.keep_identity_from(&existing));
+        assert_eq!(imported.id, "***REMOVED***");
+        assert_eq!(imported.key_pair, (vec![1, 2, 3], vec![4, 5, 6]));
+        assert!(imported.key_confirmed);
+        // A fresh install (nothing yet) takes the imported identity.
+        let mut imported2 = Config::default();
+        imported2.id = "123".to_owned();
+        assert!(!imported2.keep_identity_from(&Config::default()));
+        assert_eq!(imported2.id, "123");
+    }
     use super::{permanent_password::PERMANENT_PASSWORD_ENC_VERSION, *};
 
     static CONFIG_STATE_TEST_LOCK: Mutex<()> = Mutex::new(());

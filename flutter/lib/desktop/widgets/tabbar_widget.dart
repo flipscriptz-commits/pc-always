@@ -412,8 +412,13 @@ class _DesktopTabState extends State<DesktopTab>
   _saveFrame({bool? flush}) async {
     try {
       if (tabType == DesktopTabType.main) {
-        // Grown for another screen: keep the saved home size.
-        if (pcRoomGrown) return;
+        // Grown for another screen: save its place with the home size, so
+        // a move made meanwhile is not lost (and it reopens as the bar).
+        final home = pcHomeSizeWhileGrown;
+        if (home != null) {
+          await pcSaveMainFrame(home, flush: flush ?? false);
+          return;
+        }
         await saveWindowPosition(WindowType.Main, flush: flush);
       } else if (kWindowType != null && kWindowId != null) {
         await saveWindowPosition(kWindowType!,

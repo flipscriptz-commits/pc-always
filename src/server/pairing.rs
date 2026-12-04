@@ -59,9 +59,39 @@ pub struct Paired {
     pub kind: String,
 }
 
-/// Stick-only mode: only paired USB sticks may connect (on by default).
+/// Stick-only mode: only paired USB sticks may connect. On by default, but
+/// only once the home PC has a recovery code: a PC set up before Phase 3, or
+/// installed from the MSI without a stick, keeps it off until "Finish setup",
+/// so nobody is locked out.
 pub fn stick_only() -> bool {
-    Config::get_option(OPTION_STICK_ONLY) != "N"
+    stick_only_state(
+        &Config::get_option(OPTION_STICK_ONLY),
+        super::recovery::has_code(),
+    ) == STATE_ON
+}
+
+pub const STATE_ON: &str = "on";
+pub const STATE_OFF: &str = "off";
+/// No recovery code yet: "Finish setup to turn on Stick-only mode".
+pub const STATE_NEEDS_SETUP: &str = "needs-setup";
+
+/// Stick-only mode from its option and whether a recovery code exists.
+pub fn stick_only_state(option: &str, has_recovery_code: bool) -> &'static str {
+    if !has_recovery_code {
+        STATE_NEEDS_SETUP
+    } else if option == "N" {
+        STATE_OFF
+    } else {
+        STATE_ON
+    }
+}
+
+/// The current state, for the home PC's settings.
+pub fn current_stick_only_state() -> &'static str {
+    stick_only_state(
+        &Config::get_option(OPTION_STICK_ONLY),
+        super::recovery::has_code(),
+    )
 }
 
 /// A device kind as reported by a device; anything unknown is a computer.
@@ -313,5 +343,16 @@ mod tests {
         )
         .unwrap();
         assert!(p.kind.is_empty());
+    }
+
+    #[test]
+    fn stick_only_needs_a_recovery_code() {
+        // Upgraded or MSI-installed PC with no recovery code: never locked out.
+        assert_eq!(stick_only_state("", false), STATE_NEEDS_SETUP);
+        assert_eq!(stick_only_state("N", false), STATE_NEEDS_SETUP);
+        // After setup or "Finish setup": on by default, off only if chosen.
+        assert_eq!(stick_only_state("", true), STATE_ON);
+        assert_eq!(stick_only_state("Y", true), STATE_ON);
+        assert_eq!(stick_only_state("N", true), STATE_OFF);
     }
 }

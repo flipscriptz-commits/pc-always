@@ -585,12 +585,15 @@ class ServerModel with ChangeNotifier {
         closable: false,
         onTap: () {},
         page: desktop.buildConnectionCard(client)));
+    // PC Always: less intrusive. A connection already let in (PC PIN or a
+    // paired stick) does not jump on top; its window shows briefly, then
+    // goes to the taskbar. Only one waiting for approval comes to the front.
     Future.delayed(Duration.zero, () async {
-      if (!hideCm) windowOnTop(null);
+      if (!hideCm && !client.authorized) windowOnTop(null);
     });
     // Only do the hidden task when on Desktop.
     if (client.authorized && isDesktop) {
-      cmHiddenTimer = Timer(const Duration(seconds: 3), () {
+      cmHiddenTimer = Timer(const Duration(milliseconds: 1500), () {
         if (!hideCm) windowManager.minimize();
         cmHiddenTimer = null;
       });

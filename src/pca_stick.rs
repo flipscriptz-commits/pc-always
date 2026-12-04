@@ -48,6 +48,10 @@ struct VaultFile {
     /// The pairing keys (peer id -> hex key), sealed with the vault key, hex.
     #[serde(default)]
     keys: String,
+    /// Favorites data (use counts, last used, removed), JSON sealed with the
+    /// vault key, hex: on a stick it is locked by the Passcode too.
+    #[serde(default)]
+    meta: String,
 }
 
 struct Open {
@@ -396,6 +400,54 @@ pub fn forget(peer_id: &str) {
     PeerConfig::remove(peer_id);
 }
 
+/// The ids of the PCs this copy is paired with (has a key for); empty while
+/// locked.
+pub fn paired_ids() -> Vec<String> {
+    if !is_open() {
+        return vec![];
+    }
+    let open = OPEN.lock().unwrap();
+    let mut ids: Vec<String> = open
+        .as_ref()
+        .map(|o| o.keys.keys().cloned().collect())
+        .unwrap_or_default();
+    ids.sort();
+    ids
+}
+
+/// Favorites data (JSON), kept sealed in the vault. "{}" while locked or
+/// when there is none yet.
+pub fn fav_meta() -> String {
+    if !is_open() {
+        return "{}".to_owned();
+    }
+    let Some(key) = OPEN.lock().unwrap().as_ref().map(|o| o.key) else {
+        return "{}".to_owned();
+    };
+    load_vault()
+        .filter(|v| !v.meta.is_empty())
+        .and_then(|v| unhex(&v.meta))
+        .and_then(|sealed| config::pca_open(&key, &sealed))
+        .and_then(|plain| String::from_utf8(plain).ok())
+        .filter(|t| serde_json::from_str::<serde_json::Value>(t).is_ok())
+        .unwrap_or_else(|| "{}".to_owned())
+}
+
+/// Saves favorites data (JSON) sealed in the vault. Refused while locked.
+pub fn set_fav_meta(json: &str) -> bool {
+    if serde_json::from_str::<serde_json::Value>(json).is_err() || !is_open() {
+        return false;
+    }
+    let Some(key) = OPEN.lock().unwrap().as_ref().map(|o| o.key) else {
+        return false;
+    };
+    let Some(mut v) = load_vault() else {
+        return false;
+    };
+    v.meta = hex(&config::pca_seal(&key, json.as_bytes()));
+    save_vault(&v)
+}
+
 /// For tests: (serial, model) of a drive.
 #[cfg(all(windows, test))]
 pub fn probe(drive: char) -> Option<(String, String)> {
@@ -487,8 +539,6 @@ pub fn start_home_setup(pin: &str) -> String {
 
 #[cfg(windows)]
 fn run_home_setup(pin: &str) -> serde_json::Value {
-    use std::io::Write;
-    use std::os::windows::process::CommandExt;
     let failed = |e: &str| serde_json::json!({ "state": "failed", "error": e });
     // This stick's own pairing key, made here and never written anywhere but
     // the stick's vault. The home PC only gets its hash, from the elevated
@@ -530,10 +580,30 @@ fn run_home_setup(pin: &str) -> serde_json::Value {
         waited += 1;
     }
     set_home_setup(serde_json::json!({ "state": "pairing" }));
-    let exe = crate::platform::windows::get_install_info().3;
     let request = serde_json::json!({ "pin": pin, "key": hex(&key) }).to_string();
+    let reply = run_setup_pair(&request);
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap_or_default();
+    if let Some(e) = v["error"].as_str() {
+        return failed(e);
+    }
+    let (Some(id), Some(code)) = (v["id"].as_str(), v["code"].as_str()) else {
+        return failed("no-reply");
+    };
+    save_key(id, &key);
+    if !is_paired(id) {
+        return failed("not-saved");
+    }
+    serde_json::json!({ "state": "done", "id": id, "code": code })
+}
+
+/// Runs the installed copy with "--pca-setup-pair", giving it [request] on
+/// stdin, and returns the service's JSON reply (or "").
+#[cfg(windows)]
+fn run_setup_pair(request: &str) -> String {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let mut reply = String::new();
+    let exe = crate::platform::windows::get_install_info().3;
     for _ in 0..5 {
         let child = std::process::Command::new(&exe)
             .arg("--pca-setup-pair")
@@ -547,19 +617,74 @@ fn run_home_setup(pin: &str) -> serde_json::Value {
                 let _ = writeln!(stdin, "{}", request);
             }
             if let Ok(out) = child.wait_with_output() {
-                reply = String::from_utf8_lossy(&out.stdout)
+                let reply = String::from_utf8_lossy(&out.stdout)
                     .lines()
                     .rev()
                     .find(|l| l.trim_start().starts_with('{'))
                     .unwrap_or_default()
                     .to_owned();
                 if !reply.is_empty() {
-                    break;
+                    return reply;
                 }
             }
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
+    String::new()
+}
+
+// "Finish setup" (see pc_always.rs): the home PC's app starts PC Always on
+// this stick with a one-time token in PCA_FINISH_TOKEN.
+
+const FINISH_ENV: &str = "PCA_FINISH_TOKEN";
+
+/// The token from the home PC, read once; it is removed from the
+/// environment so nothing started from here inherits it.
+fn finish_token() -> &'static Mutex<Option<String>> {
+    static T: std::sync::OnceLock<Mutex<Option<String>>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let t = std::env::var(FINISH_ENV).ok().filter(|t| t.len() == 64);
+        std::env::remove_var(FINISH_ENV);
+        Mutex::new(t)
+    })
+}
+
+/// Whether the home PC asked this stick to finish its setup.
+pub fn finish_pending() -> bool {
+    is_stick() && finish_token().lock().unwrap().is_some()
+}
+
+/// Finishes the home PC's setup with the token (once). "ok" or an error word.
+pub fn start_finish_setup() -> String {
+    if !is_stick() {
+        return "not-stick".into();
+    }
+    if !is_open() {
+        return "locked".into();
+    }
+    let Some(token) = finish_token().lock().unwrap().take() else {
+        return "no-token".into();
+    };
+    set_home_setup(serde_json::json!({ "state": "pairing" }));
+    std::thread::spawn(move || {
+        let v = run_finish_setup(&token);
+        set_home_setup(v);
+    });
+    "ok".into()
+}
+
+#[cfg(windows)]
+fn run_finish_setup(token: &str) -> serde_json::Value {
+    let failed = |e: &str| serde_json::json!({ "state": "failed", "error": e });
+    let key = randombytes(crate::server::pairing::KEY_LEN);
+    let request = serde_json::json!({
+        "token": token,
+        "key": hex(&key),
+        "fp": hex(&device_fp()),
+        "name": device_name(),
+    })
+    .to_string();
+    let reply = run_setup_pair(&request);
     let v: serde_json::Value = serde_json::from_str(&reply).unwrap_or_default();
     if let Some(e) = v["error"].as_str() {
         return failed(e);
@@ -572,6 +697,11 @@ fn run_home_setup(pin: &str) -> serde_json::Value {
         return failed("not-saved");
     }
     serde_json::json!({ "state": "done", "id": id, "code": code })
+}
+
+#[cfg(not(windows))]
+fn run_finish_setup(_token: &str) -> serde_json::Value {
+    serde_json::json!({ "state": "failed", "error": "windows-only" })
 }
 
 #[cfg(not(windows))]
