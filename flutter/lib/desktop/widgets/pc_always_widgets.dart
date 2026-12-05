@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -550,11 +551,20 @@ class _SignalIconPainter extends CustomPainter {
   bool shouldRepaint(_SignalIconPainter old) => old.t != t || old.skin != skin;
 }
 
+/// The Connect button, drawn as a keyboard key: a raised face in the skin's
+/// accent (its gradient on gradient skins) with a light top edge, over a
+/// darker key edge along the bottom. Pressing (click, Enter or Space while
+/// focused) moves the face down and the edge shrinks. Hover brightens the
+/// face and adds a soft glow; keyboard focus draws a ring; with no
+/// [onPressed] it is greyed out and does nothing.
+/// The Connect button's label (the app is English only).
+const kPcConnectLabel = 'Connect';
+
 class PcConnectButton extends StatefulWidget {
   const PcConnectButton(
       {Key? key, required this.onPressed, this.compact = false})
       : super(key: key);
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final bool compact;
 
   @override
@@ -564,6 +574,8 @@ class PcConnectButton extends StatefulWidget {
 class _PcConnectButtonState extends State<PcConnectButton>
     with SingleTickerProviderStateMixin {
   bool _hover = false;
+  bool _focus = false;
+  bool _down = false;
   late final AnimationController _ripple = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1400));
 
@@ -573,96 +585,191 @@ class _PcConnectButtonState extends State<PcConnectButton>
     super.dispose();
   }
 
+  bool get _enabled => widget.onPressed != null;
+
   void _setHover(bool h) {
     setState(() => _hover = h);
-    if (h && !_reduceMotion(context)) {
+    if (h && _enabled && !_reduceMotion(context)) {
       _ripple.repeat();
     } else {
       _ripple.stop();
     }
   }
 
+  void _press(bool d) {
+    if (_enabled && _down != d) setState(() => _down = d);
+  }
+
+  /// Enter or Space while focused: a short press, then the click.
+  void _activate() {
+    if (!_enabled) return;
+    _press(true);
+    Future.delayed(const Duration(milliseconds: 110), () {
+      if (mounted) _press(false);
+    });
+    widget.onPressed!();
+  }
+
   /// Fixed, compact width; the button sits centred under the code field.
   static const _width = 130.0;
 
+  /// The key edge under the face: its height at rest and while pressed.
+  static const _edge = 5.0;
+  static const _edgeDown = 1.0;
+
   @override
   Widget build(BuildContext context) {
+    final height = widget.compact ? 44.0 : 50.0;
+    final r = widget.compact ? 12.0 : 14.0;
+    final radius = BorderRadius.circular(r);
+    final accent = PcColors.accent;
     final a2 = PcSkin.current.accent2;
-    final radius = BorderRadius.circular(widget.compact ? 12 : 14);
-    return Center(
-      child: AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+    final on = _enabled;
+    // Face colours: the skin's accent (into accent2 on gradient skins),
+    // a touch lighter on hover; grey when disabled.
+    Color face1, face2;
+    if (!on) {
+      face1 = PcColors.grey.withOpacity(.55);
+      face2 = PcColors.grey.withOpacity(.45);
+    } else {
+      final top = Color.lerp(accent, Colors.white, _hover ? .22 : .12)!;
+      final bottom = a2 ?? accent;
+      face1 = top;
+      face2 = _hover ? Color.lerp(bottom, Colors.white, .08)! : bottom;
+    }
+    final edgeColour = on
+        ? Color.lerp(a2 ?? accent, Colors.black, .45)!
+        : Color.lerp(PcColors.grey, Colors.black, .5)!.withOpacity(.6);
+    final edge = _down ? _edgeDown : _edge;
+    final label = on ? PcColors.ink : PcColors.ink.withOpacity(.55);
+
+    final key = SizedBox(
       width: _width,
-      height: widget.compact ? 44 : 50,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        // Gradient skins: accent into accent2, mostly accent2.
-        gradient: a2 == null
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [PcColors.accent, a2, a2],
-                stops: const [0, .45, 1]),
-        // Gradient skins: always a soft glow, stronger on hover.
-        boxShadow: a2 != null
-            ? [
+      height: height,
+      child: Stack(children: [
+        // The key edge (the key's body), whole height; the face covers
+        // all but its bottom [edge] pixels.
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              color: edgeColour,
+              boxShadow: [
+                // Soft shadow under the key; a glow on hover.
                 BoxShadow(
-                    color: a2.withOpacity(_hover ? .65 : .45),
-                    blurRadius: _hover ? 24 : 16,
-                    offset: const Offset(0, 4)),
-                if (_hover)
+                    color: Colors.black.withOpacity(_down ? .25 : .4),
+                    blurRadius: _down ? 4 : 10,
+                    offset: Offset(0, _down ? 1 : 4)),
+                if (on && _hover)
                   BoxShadow(
-                      color: PcColors.accent.withOpacity(.35),
-                      spreadRadius: 1),
-              ]
-            // Hover: a thin ring and a soft glow.
-            : _hover && !widget.compact
-            ? [
-                BoxShadow(
-                    color: PcColors.accent.withOpacity(.2), spreadRadius: 1.5),
-                BoxShadow(
-                    color: PcColors.accent.withOpacity(.25),
-                    blurRadius: 20,
-                    offset: Offset(0, 6)),
-              ]
-            : const [],
-      ),
-      child: ElevatedButton(
-        onPressed: widget.onPressed,
-        onHover: _setHover,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: a2 == null ? PcColors.accent : Colors.transparent,
-          shadowColor: Colors.transparent,
-          foregroundColor: PcColors.ink,
-          elevation: 0,
-          minimumSize: Size(_width, widget.compact ? 44 : 50),
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(widget.compact ? 12 : 14)),
-          textStyle: TextStyle(
-              fontFamily: kPcUiFont,
-              fontSize: widget.compact ? 15 : 17,
-              fontWeight: FontWeight.w800),
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedBuilder(
-                animation: _ripple,
-                builder: (context, _) => CustomPaint(
-                  size: const Size(22, 17.5),
-                  painter: _SignalIconPainter(_hover ? _ripple.value : null),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(translate('Connect')),
-            ],
+                      color: (a2 ?? accent).withOpacity(.45),
+                      blurRadius: 22,
+                      offset: const Offset(0, 4)),
+              ],
+            ),
           ),
         ),
-      ),
+        AnimatedPositioned(
+          duration: const Duration(milliseconds: 70),
+          curve: Curves.easeOut,
+          left: 0,
+          right: 0,
+          top: _edge - edge,
+          height: height - _edge,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [face1, face2]),
+              // The highlight: a thin light line along the top of the face.
+              border: Border(
+                  top: BorderSide(
+                      color: Colors.white.withOpacity(on ? .45 : .2),
+                      width: 1)),
+            ),
+            child: Center(
+              child: DefaultTextStyle(
+                style: TextStyle(
+                    fontFamily: kPcUiFont,
+                    fontSize: widget.compact ? 15 : 17,
+                    fontWeight: FontWeight.w800,
+                    color: label),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Opacity(
+                          opacity: on ? 1 : .55,
+                          child: AnimatedBuilder(
+                            animation: _ripple,
+                            builder: (context, _) => CustomPaint(
+                              size: const Size(22, 17.5),
+                              painter: _SignalIconPainter(
+                                  _hover && on ? _ripple.value : null),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(kPcConnectLabel),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        // Keyboard focus: a ring just outside the key.
+        if (_focus)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                      color: PcColors.text.withOpacity(.85), width: 2),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
+
+    return Center(
+      child: Semantics(
+        button: true,
+        enabled: on,
+        label: kPcConnectLabel,
+        child: FocusableActionDetector(
+          enabled: on,
+          mouseCursor:
+              on ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          onShowHoverHighlight: _setHover,
+          onShowFocusHighlight: (f) => setState(() => _focus = f),
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) => _activate()),
+          },
+          // The face goes down as soon as the button is pressed (not after
+          // the tap recogniser's wait) and comes up on release.
+          child: Listener(
+            onPointerDown: (e) {
+              if (e.buttons == kPrimaryMouseButton) _press(true);
+            },
+            onPointerUp: (_) => _press(false),
+            onPointerCancel: (_) => _press(false),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onPressed,
+              child: key,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1216,6 +1323,9 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
 
 /// Install, service, update and permission prompts on the home screen: a small
 /// dark card with a yellow button, under the Connect button.
+/// The update banner's text size.
+const double kPcBannerFontSize = 15;
+
 class PcNoticeCard extends StatelessWidget {
   const PcNoticeCard({
     Key? key,
@@ -1241,7 +1351,11 @@ class PcNoticeCard extends StatelessWidget {
       child: Container(
         constraints: BoxConstraints(maxWidth: oneLine ? 420 : 360),
         margin: EdgeInsets.only(top: oneLine ? 0 : 16),
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        // One line (the update banner): 15 px text, so a little less room
+        // around it; it still fits the 420 px slot at the minimum size.
+        padding: oneLine
+            ? const EdgeInsets.fromLTRB(12, 10, 8, 10)
+            : const EdgeInsets.fromLTRB(14, 12, 10, 12),
         decoration: BoxDecoration(
           color: PcColors.input,
           border: Border.all(color: PcColors.edge),
@@ -1252,8 +1366,8 @@ class PcNoticeCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Icon(Icons.info_outline_rounded,
-                size: 18, color: PcColors.accent),
-            const SizedBox(width: 10),
+                size: oneLine ? 16 : 18, color: PcColors.accent),
+            SizedBox(width: oneLine ? 8 : 10),
             Flexible(
               fit: oneLine ? FlexFit.loose : FlexFit.tight,
               child: Column(
@@ -1267,10 +1381,26 @@ class PcNoticeCard extends StatelessWidget {
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: PcColors.strong)),
-                  if (text.isNotEmpty)
+                  if (text.isNotEmpty && oneLine)
+                    // Easy to read: 15 px in the lighter secondary colour.
+                    // Never wraps; only if a slot were ever too narrow it
+                    // shrinks a little rather than cut words off.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(text,
+                          key: const ValueKey('pc-notice-text'),
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                              fontFamily: kPcUiFont,
+                              fontSize: kPcBannerFontSize,
+                              letterSpacing: -.1,
+                              height: 1.3,
+                              color: PcColors.soft)),
+                    )
+                  else if (text.isNotEmpty)
                     Text(text,
-                        maxLines: oneLine ? 1 : 4,
-                        softWrap: !oneLine,
+                        maxLines: 4,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontFamily: kPcUiFont,
@@ -1281,21 +1411,22 @@ class PcNoticeCard extends StatelessWidget {
               ),
             ),
             if (button.isNotEmpty) ...[
-              const SizedBox(width: 10),
+              SizedBox(width: oneLine ? 8 : 10),
               SizedBox(
-                height: 32,
+                height: oneLine ? 34 : 32,
                 child: ElevatedButton(
                   onPressed: onPressed,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: PcColors.accent,
                     foregroundColor: PcColors.ink,
                     elevation: 0,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    minimumSize: oneLine ? Size.zero : null,
+                    padding: EdgeInsets.symmetric(horizontal: oneLine ? 10 : 14),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8)),
-                    textStyle: const TextStyle(
+                    textStyle: TextStyle(
                         fontFamily: kPcUiFont,
-                        fontSize: 12.5,
+                        fontSize: oneLine ? 13.5 : 12.5,
                         fontWeight: FontWeight.w800),
                   ),
                   child: Text(button),
@@ -1929,10 +2060,10 @@ const kPcOwnCodeHint = 'Give this to anyone who wants to connect to you.';
 class PcOwnCode extends StatelessWidget {
   const PcOwnCode({Key? key}) : super(key: key);
 
-  /// Small line under the Connect button, and the hint under it.
+  /// The line under the Connect button. What the code is for is a hover
+  /// line on "Your code" (a visible line under it until build 36).
   static const rowHeight = 32.0;
-  static const hintHeight = 24.0;
-  static const height = rowHeight + hintHeight;
+  static const height = rowHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -1967,12 +2098,22 @@ class PcOwnCode extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Your code:',
-                    style: TextStyle(
-                        fontFamily: kPcUiFont,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: PcColors.text)),
+                // Hover: what the code is for, just below the row (never
+                // over the code or the copy icon).
+                PcSideTooltip(
+                  message: kPcOwnCodeHint,
+                  targetAnchor: Alignment.bottomLeft,
+                  followerAnchor: Alignment.topLeft,
+                  offset: const Offset(-12, 8),
+                  fontSize: 15,
+                  maxWidth: 440,
+                  child: Text('Your code:',
+                      style: TextStyle(
+                          fontFamily: kPcUiFont,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: PcColors.text)),
+                ),
                 const SizedBox(width: 8),
                 SelectableText(code.isEmpty ? '…' : code,
                     style: const TextStyle(
@@ -2015,33 +2156,7 @@ class PcOwnCode extends StatelessWidget {
         },
       ),
     );
-    return SizedBox(
-      height: height,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          row,
-          // What the code is for: easy to read, in the secondary text
-          // colour of "(remote computer)"; one line, never wrapped (scaled
-          // down only if the column were ever too narrow).
-          SizedBox(
-            height: hintHeight,
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(kPcOwnCodeHint,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                        fontFamily: kPcUiFont,
-                        fontSize: 15,
-                        color: PcColors.soft)),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    return row;
   }
 }
 
@@ -2094,6 +2209,9 @@ class _PcCardsLayout extends SingleChildLayoutDelegate {
 
 /// Favorites column width (the approved size; never narrower).
 const double kPcFavoritesWidth = 240;
+
+/// The heading over the favourite tiles (home screen and gear menu).
+const kPcFavoritesHeading = 'One-Click / Favorites';
 
 /// Gap kept between any two elements at the minimum size.
 const double kPcMinGap = 12;
@@ -2255,8 +2373,9 @@ class _PcCaptionStripState extends State<PcCaptionStrip> with WindowListener {
   @override
   void onWindowUnmaximize() => setState(() => _maximized = false);
 
-  // Maximised -> small -> medium -> maximised.
-  Future<void> _toggleMaximize() => pcCycleWindowSize();
+  // Compact <-> standard (1120x700); never maximised. A title-bar
+  // double-click still steps through all three sizes.
+  Future<void> _toggleMaximize() => pcMaxButtonWindowSize();
 
   @override
   Widget build(BuildContext context) {
@@ -3021,6 +3140,112 @@ class _PcPanelItemState extends State<_PcPanelItem> {
                   ]),
             ),
           ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A hover tooltip in the overlay, placed by anchors on [child]: by default
+/// directly below it, right edges aligned, with a small gap (the One-Click
+/// tile: it never covers the tile or its button, never reaches the title
+/// bar). Appears after a short wait, goes when the pointer leaves.
+/// [opaque] false lets clicks reach what lies under [child] (a hover-only
+/// label drawn over a text field).
+class PcSideTooltip extends StatefulWidget {
+  const PcSideTooltip(
+      {super.key,
+      required this.message,
+      required this.child,
+      this.targetAnchor = Alignment.bottomRight,
+      this.followerAnchor = Alignment.topRight,
+      this.offset = const Offset(0, 6),
+      this.fontSize = 12.5,
+      this.maxWidth = 250,
+      this.opaque = true});
+  final String message;
+  final Widget child;
+  final Alignment targetAnchor;
+  final Alignment followerAnchor;
+  final Offset offset;
+  final double fontSize;
+  final double maxWidth;
+  final bool opaque;
+
+  @override
+  State<PcSideTooltip> createState() => _PcSideTooltipState();
+}
+
+class _PcSideTooltipState extends State<PcSideTooltip> {
+  final _link = LayerLink();
+  final _portal = OverlayPortalController();
+  Timer? _wait;
+
+  void _enter() {
+    _wait?.cancel();
+    _wait = Timer(const Duration(milliseconds: 450), () {
+      if (mounted) _portal.show();
+    });
+  }
+
+  void _exit() {
+    _wait?.cancel();
+    if (_portal.isShowing) _portal.hide();
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return OverlayPortal(
+      controller: _portal,
+      // In a loose Stack, so the follower is the tooltip's own size.
+      overlayChildBuilder: (context) => Stack(children: [
+        CompositedTransformFollower(
+          link: _link,
+          targetAnchor: widget.targetAnchor,
+          followerAnchor: widget.followerAnchor,
+          offset: widget.offset,
+          child: Material(
+            type: MaterialType.transparency,
+            child: IgnorePointer(
+              child: Container(
+                constraints: BoxConstraints(maxWidth: widget.maxWidth),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: PcSkin.current.bar,
+                  border: Border.all(color: PcColors.accent.withOpacity(.5)),
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withOpacity(.4), blurRadius: 12)
+                  ],
+                ),
+                child: Text(widget.message,
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: widget.fontSize,
+                        height: 1.4,
+                        decoration: TextDecoration.none,
+                        fontWeight: FontWeight.w400,
+                        color: PcColors.text)),
+              ),
+            ),
+          ),
+        ),
+      ]),
+      child: CompositedTransformTarget(
+        link: _link,
+        child: MouseRegion(
+          opaque: widget.opaque,
+          onEnter: (_) => _enter(),
+          onExit: (_) => _exit(),
+          child: widget.child,
         ),
       ),
     );

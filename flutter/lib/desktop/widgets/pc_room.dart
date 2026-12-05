@@ -280,6 +280,14 @@ Future<void> _pcApplyMainMin() async {
   if (await windowManager.isMaximized() || await windowManager.isFullScreen()) {
     return;
   }
+  // Opened compact: sit exactly at the minimum as the content is measured
+  // (cards and favourites can come a moment after the first frame).
+  final compactUntil = _pcCompactUntil;
+  if (compactUntil != null && DateTime.now().isBefore(compactUntil)) {
+    await windowManager.setBounds(Rect.fromCenter(
+        center: frame.center, width: fit.width, height: fit.height));
+    return;
+  }
   if (frame.width < fit.width || frame.height < fit.height) {
     await windowManager.setBounds(await pcFitOnScreen(Rect.fromLTWH(
         frame.left,
@@ -342,7 +350,7 @@ class _PcMinWhileShownState extends State<PcMinWhileShown> {
   }
 }
 
-/// The step the maximize button and a title-bar double-click go to next:
+/// The step a title-bar double-click goes to next:
 /// maximised -> small -> medium -> maximised. Any size a drag left behind
 /// counts as medium's place in the cycle unless it is the minimum.
 enum PcWindowStep { small, medium, large }
@@ -355,7 +363,18 @@ PcWindowStep pcNextWindowStep(
   return atMin ? PcWindowStep.medium : PcWindowStep.large;
 }
 
-/// The medium window size: 1120x700 (16:10).
+/// The step the maximize button goes to next: between compact (the minimum)
+/// and the standard size, never maximised. Compact or maximised -> standard;
+/// standard or any dragged size -> compact.
+PcWindowStep pcMaxButtonStep(
+    {required bool maximized, required Size current, required Size min}) {
+  if (maximized) return PcWindowStep.medium;
+  final atMin = (current.width - min.width).abs() <= 2 &&
+      (current.height - min.height).abs() <= 2;
+  return atMin ? PcWindowStep.medium : PcWindowStep.small;
+}
+
+/// The medium (standard) window size: 1120x700 (16:10).
 const kPcMediumSize = Size(1120, 700);
 
 /// Medium: [kPcMediumSize], made smaller in the same 16:10 shape on a screen
@@ -373,10 +392,19 @@ Size pcMediumWindowSize(Size min, Size work) {
           .clamp(math.min(min.height, work.height), work.height));
 }
 
-/// The home window's maximize button and title-bar double-click: steps to
-/// the next of the three sizes. Small and medium are centred on the
-/// monitor's work area; the minimum and the screen clamp still apply.
-Future<void> pcCycleWindowSize() async {
+/// The home window's title-bar double-click: steps to the next of the three
+/// sizes. Small and medium are centred on the monitor's work area; the
+/// minimum and the screen clamp still apply.
+Future<void> pcCycleWindowSize() => _pcStepWindowSize(pcNextWindowStep);
+
+/// The home window's maximize button: compact <-> standard (1120x700),
+/// centred; never maximised (see [pcMaxButtonStep]).
+Future<void> pcMaxButtonWindowSize() => _pcStepWindowSize(pcMaxButtonStep);
+
+Future<void> _pcStepWindowSize(
+    PcWindowStep Function(
+            {required bool maximized, required Size current, required Size min})
+        next) async {
   // Not a drag: the next start opens at 1120x700 again.
   pcForgetHomeDrag();
   try {
@@ -389,8 +417,7 @@ Future<void> pcCycleWindowSize() async {
         ? applied
         : Size(math.min(applied.width, work.width),
             math.min(applied.height, work.height));
-    final step = pcNextWindowStep(
-        maximized: maximized, current: frame.size, min: min);
+    final step = next(maximized: maximized, current: frame.size, min: min);
     if (step == PcWindowStep.large) {
       await windowManager.maximize();
       return;
@@ -412,13 +439,43 @@ Future<void> pcCycleWindowSize() async {
 }
 
 // ---------------------------------------------------------------------------
-// The home window's size at start: never maximised or full screen on its own;
-// the size of the user's last manual drag (a corner or an edge) if that was
-// the last size change, otherwise 1120x700 ([pcMediumWindowSize]), centred.
+// The home window's size at start: never maximised or full screen on its own.
+// After a fresh install (or on a PC that never ran PC Always): compact, the
+// minimum size, centred, whatever was saved before. Otherwise (updates keep
+// what the user had): the size of the user's last manual drag (a corner or
+// an edge) if that was the last size change, else 1120x700
+// ([pcMediumWindowSize]), centred.
 // Always fitted to the monitor's work area and never below the minimum (the
 // minimum grows the window once the content is measured).
 
 const _kPcHomeDragKey = 'pca-home-drag-size';
+
+/// Set by the installer page on a fresh install (not an update); cleared the
+/// first time the home window opens compact.
+const _kPcFreshInstallKey = 'pca-open-compact';
+
+/// Compact at start, before the content is measured: the minimum measured
+/// from the home screen's content (it grows the window if more is needed).
+const kPcCompactOpenSize = Size(968, 470);
+
+/// Until when the home window, opened compact, follows the minimum as it is
+/// measured.
+DateTime? _pcCompactUntil;
+
+void pcMarkFreshInstall() {
+  try {
+    bind.mainSetLocalOption(key: _kPcFreshInstallKey, value: 'Y');
+  } catch (_) {}
+}
+
+/// Open compact: right after a fresh install, or when this PC's settings
+/// hold no home window at all (never ran PC Always: a fresh MSI install).
+bool _pcOpenCompact() {
+  try {
+    if (bind.mainGetLocalOption(key: _kPcFreshInstallKey) == 'Y') return true;
+  } catch (_) {}
+  return pcHomeDragFrame() == null && _pcLastHomePlace() == null;
+}
 
 /// The frame (logical pixels) the user last dragged the home window to, or
 /// null. Its place follows later moves.
@@ -470,6 +527,24 @@ Offset? _pcLastHomePlace() {
 /// it is shown.
 Future<void> pcOpenHomeWindow() async {
   try {
+    if (_pcOpenCompact()) {
+      try {
+        bind.mainSetLocalOption(key: _kPcFreshInstallKey, value: '');
+      } catch (_) {}
+      pcForgetHomeDrag();
+      _pcCompactUntil = DateTime.now().add(const Duration(seconds: 4));
+      final here = await windowManager.getBounds();
+      final work = await _workAreaFor(here);
+      final size = work == null
+          ? kPcCompactOpenSize
+          : Size(math.min(kPcCompactOpenSize.width, work.width),
+              math.min(kPcCompactOpenSize.height, work.height));
+      await windowManager.setBounds(Rect.fromCenter(
+          center: (work ?? here).center,
+          width: size.width,
+          height: size.height));
+      return;
+    }
     final drag = pcHomeDragFrame();
     if (drag != null) {
       await windowManager.setBounds(await pcFitOnScreen(drag));

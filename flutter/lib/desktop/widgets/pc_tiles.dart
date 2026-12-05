@@ -871,8 +871,8 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
             child: Row(children: [
               Icon(Icons.star_rounded, size: 13, color: PcColors.accent),
               const SizedBox(width: 4),
-              // Small caps: capitals at a small size, slightly spaced.
-              Text('FAVORITES',
+              // Small, bold, slightly spaced (was "FAVORITES" until build 36).
+              Text(kPcFavoritesHeading,
                   style: TextStyle(
                       fontFamily: kPcUiFont,
                       fontSize: 10.5,
@@ -954,94 +954,6 @@ class _PcAddFavTileState extends State<_PcAddFavTile> {
               ),
             ]),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A hover tooltip shown directly below [child], right edges aligned, with a
-/// small gap: it never covers the tile or its button and never reaches the
-/// title bar above. Appears after a short wait, goes when the pointer leaves.
-class PcSideTooltip extends StatefulWidget {
-  const PcSideTooltip({super.key, required this.message, required this.child});
-  final String message;
-  final Widget child;
-
-  @override
-  State<PcSideTooltip> createState() => _PcSideTooltipState();
-}
-
-class _PcSideTooltipState extends State<PcSideTooltip> {
-  final _link = LayerLink();
-  final _portal = OverlayPortalController();
-  Timer? _wait;
-
-  void _enter() {
-    _wait?.cancel();
-    _wait = Timer(const Duration(milliseconds: 450), () {
-      if (mounted) _portal.show();
-    });
-  }
-
-  void _exit() {
-    _wait?.cancel();
-    if (_portal.isShowing) _portal.hide();
-  }
-
-  @override
-  void dispose() {
-    _wait?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return OverlayPortal(
-      controller: _portal,
-      // In a loose Stack, so the follower is the tooltip's own size: just
-      // below the tile, right edges aligned.
-      overlayChildBuilder: (context) => Stack(children: [
-        CompositedTransformFollower(
-          link: _link,
-          targetAnchor: Alignment.bottomRight,
-          followerAnchor: Alignment.topRight,
-          offset: const Offset(0, 6),
-          child: Material(
-            type: MaterialType.transparency,
-            child: IgnorePointer(
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 250),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: PcSkin.current.bar,
-                  border: Border.all(color: PcColors.accent.withOpacity(.5)),
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                        color: Colors.black.withOpacity(.4), blurRadius: 12)
-                  ],
-                ),
-                child: Text(widget.message,
-                    style: TextStyle(
-                        fontFamily: kPcUiFont,
-                        fontSize: 12.5,
-                        height: 1.4,
-                        decoration: TextDecoration.none,
-                        fontWeight: FontWeight.w400,
-                        color: PcColors.text)),
-              ),
-            ),
-          ),
-        ),
-      ]),
-      child: CompositedTransformTarget(
-        link: _link,
-        child: MouseRegion(
-          onEnter: (_) => _enter(),
-          onExit: (_) => _exit(),
-          child: widget.child,
         ),
       ),
     );

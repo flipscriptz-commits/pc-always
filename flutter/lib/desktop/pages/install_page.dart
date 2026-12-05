@@ -11,6 +11,7 @@ import 'package:get/get.dart';
 import 'package:path/path.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_room.dart' show pcMarkFreshInstall;
 
 /// The installer's licence link: PC Always is AGPL-3.0 free software.
 const kPcLicenceUrl =
@@ -385,6 +386,9 @@ class _InstallPageBodyState extends State<_InstallPageBody>
     if (desktopicon.value) args += ' desktopicon';
     if (printer.value) args += ' printer';
     if (!launchApp.value) args += ' nolaunch';
+    // A fresh install (not an update): the installed app's home window
+    // opens compact the first time, whatever an earlier install left saved.
+    if (!upgrade) pcMarkFreshInstall();
     bind.installInstallMe(options: args, path: installPath);
   }
 

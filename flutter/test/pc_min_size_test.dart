@@ -40,7 +40,32 @@ void main() {
     expect(min(st: const Size(900, 22)).width, greaterThan(base.width));
   });
 
-  group('maximize cycle: maximised -> small -> medium -> maximised', () {
+  group('maximize button: compact <-> standard, never maximised', () {
+    const minSize = Size(968, 470);
+    test('steps', () {
+      // Compact -> standard.
+      expect(
+          pcMaxButtonStep(
+              maximized: false, current: const Size(969, 471), min: minSize),
+          PcWindowStep.medium);
+      // Standard (or any dragged size) -> compact.
+      expect(
+          pcMaxButtonStep(
+              maximized: false, current: const Size(1120, 700), min: minSize),
+          PcWindowStep.small);
+      expect(
+          pcMaxButtonStep(
+              maximized: false, current: const Size(2000, 1200), min: minSize),
+          PcWindowStep.small);
+      // Maximised some other way (Windows) -> standard.
+      expect(
+          pcMaxButtonStep(
+              maximized: true, current: const Size(3840, 1552), min: minSize),
+          PcWindowStep.medium);
+    });
+  });
+
+  group('title-bar double-click: maximised -> small -> medium -> maximised', () {
     const minSize = Size(908, 346);
     test('steps', () {
       expect(

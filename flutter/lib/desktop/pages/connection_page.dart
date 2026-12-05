@@ -574,10 +574,11 @@ class _ConnectionPageState extends State<ConnectionPage>
                                   enabledBorder: InputBorder.none,
                                   focusedBorder: InputBorder.none,
                                   // "Enter PC code" is drawn by _buildPcCodeField.
-                                  contentPadding: EdgeInsets.symmetric(
-                                      // Room for a 10-digit code within the 360px column.
-                                      horizontal: 34,
-                                      vertical: 12))
+                                  // Room for a 10-digit code within the 360px
+                                  // column; little below, so the digits and
+                                  // "Enter PC code" sit just above the line.
+                                  contentPadding: const EdgeInsets.fromLTRB(
+                                      34, 12, 34, kPcFieldBottomPad))
                               : InputDecoration(
                                   filled: false,
                                   counterText: '',
@@ -788,7 +789,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                 // Same height as the code line below, so the field and the
                 // Connect button stay exactly centred.
                 const SizedBox(height: 10 + PcOwnCode.height),
-                _buildPcCodeField(context, hint: true),
+                _buildPcCodeField(context),
                 const SizedBox(height: 8),
                 // The Connect row: Connect centred and "?" at the right end
                 // (below the field's line, so the field and Connect stay
@@ -854,40 +855,20 @@ class _ConnectionPageState extends State<ConnectionPage>
         ));
   }
 
-  /// "(remote computer)" right under the code digits, above the line: the
-  /// code to type is the other PC's.
-  Widget _buildPcRemoteHint() {
-    return SizedBox(
-      height: _kPcRemoteHintHeight,
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: Text('(remote computer)',
-            maxLines: 1,
-            overflow: TextOverflow.fade,
-            softWrap: false,
-            style: TextStyle(
-                fontFamily: kPcUiFont,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: PcColors.soft)),
-      ),
-    );
-  }
-
-  /// The code field: the digits, "(remote computer)" if [hint], the line.
-  /// A click anywhere in the box, hint and line included, focuses the field.
-  Widget _buildPcCodeField(BuildContext context, {bool hint = false}) {
+  /// The code field: the digits and the line under them. A click anywhere
+  /// in the box, line included, focuses the field.
+  Widget _buildPcCodeField(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: () => _idFocusNode.requestFocus(),
       child: MouseRegion(
         cursor: SystemMouseCursors.text,
-        child: _buildPcCodeFieldBox(context, hint: hint),
+        child: _buildPcCodeFieldBox(context),
       ),
     );
   }
 
-  Widget _buildPcCodeFieldBox(BuildContext context, {bool hint = false}) {
+  Widget _buildPcCodeFieldBox(BuildContext context) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -898,17 +879,7 @@ class _ConnectionPageState extends State<ConnectionPage>
             Positioned.fill(child: _buildPcFieldOverlay()),
           ],
         ),
-        if (hint)
-          // Pulled up under the digits (the field has its own padding).
-          // Clicks go through it to the field: it used to swallow them, so
-          // the lower part of the box did nothing.
-          IgnorePointer(
-            child: Transform.translate(
-                offset: Offset(0, -9),
-                child: _buildPcRemoteHint()),
-          )
-        else
-          const SizedBox(height: 2),
+        const SizedBox(height: 2),
         Obx(() => PcTaperedLine(
               focused: _idInputFocused.value,
               shimmer: true,
@@ -926,11 +897,23 @@ class _ConnectionPageState extends State<ConnectionPage>
         final focused = _idInputFocused.value;
         return Stack(children: [
           if (value.text.isEmpty)
-            // Kept between the two icons; shrinks in a narrow field.
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 30),
+            // Just above the line, level with the digits; shrinks in a
+            // narrow field. Hovering it says "Remote computer" (below it,
+            // past the line); clicks still go through to the field.
+            Positioned(
+              left: 30,
+              right: 30,
+              bottom: kPcTitleBottom,
+              height: kPcTitleRowHeight,
               child: Center(
-                child: IgnorePointer(
+                child: PcSideTooltip(
+                  message: kPcRemoteTip,
+                  opaque: false,
+                  targetAnchor: Alignment.bottomCenter,
+                  followerAnchor: Alignment.topCenter,
+                  offset: const Offset(0, kPcRemoteTipGap),
+                  fontSize: 14,
+                  child: IgnorePointer(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     // While focused: a blinking cursor just before it (the
@@ -949,17 +932,19 @@ class _ConnectionPageState extends State<ConnectionPage>
                             left: -9, top: 1, bottom: 1, child: _PcBlinkCaret()),
                     ]),
                   ),
+                  ),
                 ),
               ),
             ),
           // The link icon, at the left end of the box as in build 34 (same
-          // place, size and colour), now with its hover line and a click
-          // that puts the cursor in the box. Not under IgnorePointer, so
-          // hover reaches it; the rest of the box keeps its clicks.
+          // size and colour), level with "Enter PC code", with its hover
+          // line and a click that puts the cursor in the box. Not under
+          // IgnorePointer, so hover reaches it; the rest of the box keeps
+          // its clicks.
           Positioned(
             left: 2,
-            top: 0,
-            bottom: 0,
+            bottom: kPcTitleBottom,
+            height: kPcTitleRowHeight,
             child: Center(
                 child: PcLinkIcon(
                     focused: focused,
@@ -1001,8 +986,19 @@ class _ConnectionPageState extends State<ConnectionPage>
   }
 }
 
-/// Height of the "(remote computer)" line under the code field.
-const double _kPcRemoteHintHeight = 20;
+/// Space under the digits inside the field.
+const double kPcFieldBottomPad = 2;
+
+/// "Enter PC code" and the link icon: their row's height and its distance
+/// from the bottom of the field, so the title sits just above the line,
+/// level with the digits.
+const double kPcTitleRowHeight = 28;
+const double kPcTitleBottom = 1;
+
+/// Hover line under "Enter PC code", and how far below the title it starts
+/// (past the line under the field, never over the box).
+const kPcRemoteTip = 'Remote computer';
+const double kPcRemoteTipGap = 14;
 
 /// A blinking text cursor (the field's own one is hidden while it is empty).
 class _PcBlinkCaret extends StatefulWidget {
