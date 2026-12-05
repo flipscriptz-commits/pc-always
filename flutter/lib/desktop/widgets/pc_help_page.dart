@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_report.dart';
 
 class PcHelpPage extends StatelessWidget {
   const PcHelpPage({Key? key, required this.onBack}) : super(key: key);
@@ -72,12 +73,20 @@ class PcHelpPage extends StatelessWidget {
     final sections = <List<Object>>[
       [
         'Setup',
-        [p('Install PC Always on your home PC, choose a PC PIN, and leave the PC on.')]
+        [p('Install PC Always on your home, office or any other PC. Choose a PIN. (The computer must be powered on.)')]
       ],
       [
         'Connect',
         [
-          p("Open *PCAlways.exe* on your stick, enter your Passcode, type your home PC's code and click *Connect*. The first time, enter your PC PIN."),
+          p('Run the PC Always icon on your USB stick from File Explorer. Enter your passcode. Type the code of the PC you want to connect to, then click *Connect*.'),
+        ]
+      ],
+      [
+        'The PC code',
+        [
+          p('On the PC you want to reach, PC Always shows it as *Your code* under *Connect* (also at the top of the gear menu). The person there can read it out, or copy it and send it to you.'),
+          p('PCs saved as one-click icons connect without a code.'),
+          p('A USB stick has no code: it only connects out. PC Always must be installed on the PC you want to reach.'),
         ]
       ],
       [
@@ -162,6 +171,19 @@ class PcHelpPage extends StatelessWidget {
                             fontSize: small ? 16 : 18,
                             fontWeight: FontWeight.w800,
                             color: PcColors.strong)),
+                    const Spacer(),
+                    // Opt-in: opens a form showing exactly what would be sent.
+                    TextButton.icon(
+                      onPressed: () => showPcReportDialog(context),
+                      icon: Icon(Icons.flag_outlined,
+                          size: 16, color: PcColors.accent),
+                      label: Text('Report a problem',
+                          style: TextStyle(
+                              fontFamily: kPcUiFont,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: PcColors.accent)),
+                    ),
                   ]),
                 ),
                 Expanded(

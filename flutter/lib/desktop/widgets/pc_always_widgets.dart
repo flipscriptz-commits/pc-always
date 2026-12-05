@@ -1162,7 +1162,7 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
         unencrypted = true;
         showStart = true;
       }
-      const red = Color(0xFFE5484D);
+      const red = kPcDangerRed;
       final dot = green ? PcColors.green : red;
       final message = green
           ? (pcIsPortable()
@@ -1224,18 +1224,23 @@ class PcNoticeCard extends StatelessWidget {
     required this.button,
     required this.onPressed,
     this.onClose,
+    this.oneLine = false,
   }) : super(key: key);
 
   final String title, text, button;
   final VoidCallback onPressed;
   final VoidCallback? onClose;
 
+  /// The text on one line (the card as wide as it needs), at the top of the
+  /// home page (no top margin).
+  final bool oneLine;
+
   @override
   Widget build(BuildContext context) {
     return Center(
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 360),
-        margin: const EdgeInsets.only(top: 16),
+        constraints: BoxConstraints(maxWidth: oneLine ? 420 : 360),
+        margin: EdgeInsets.only(top: oneLine ? 0 : 16),
         padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
         decoration: BoxDecoration(
           color: PcColors.input,
@@ -1243,12 +1248,14 @@ class PcNoticeCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
+          mainAxisSize: oneLine ? MainAxisSize.min : MainAxisSize.max,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Icon(Icons.info_outline_rounded,
                 size: 18, color: PcColors.accent),
             const SizedBox(width: 10),
-            Expanded(
+            Flexible(
+              fit: oneLine ? FlexFit.loose : FlexFit.tight,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1262,7 +1269,8 @@ class PcNoticeCard extends StatelessWidget {
                             color: PcColors.strong)),
                   if (text.isNotEmpty)
                     Text(text,
-                        maxLines: 4,
+                        maxLines: oneLine ? 1 : 4,
+                        softWrap: !oneLine,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontFamily: kPcUiFont,
@@ -1877,12 +1885,53 @@ void pcShowNotice(String text,
 const kPcPortableNote =
     'This stick connects out only. To reach this PC remotely, install PC Always.';
 
+/// Hover line on the link icon at the left end of the code box.
+const kPcLinkIconTip = 'Click to type the code of the PC you want to connect to.';
+
+/// The link icon at the left end of the code box: one line on hover, and a
+/// click calls [onTap] (puts the cursor in the box). (Until build 34 it sat
+/// under IgnorePointer with no tooltip: hovering it did nothing.)
+class PcLinkIcon extends StatelessWidget {
+  const PcLinkIcon({super.key, required this.focused, required this.onTap});
+  final bool focused;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: kPcLinkIconTip,
+      waitDuration: const Duration(milliseconds: 400),
+      textStyle: TextStyle(
+          fontFamily: kPcUiFont, fontSize: 12.5, color: PcColors.text),
+      decoration: BoxDecoration(
+        color: PcSkin.current.bar,
+        border: Border.all(color: PcColors.accent.withOpacity(.5)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Icon(Icons.link_rounded,
+              size: 21,
+              color: PcColors.accent.withOpacity(focused ? 1 : .8)),
+        ),
+      ),
+    );
+  }
+}
+
+/// The line under "Your code".
+const kPcOwnCodeHint = 'Give this to anyone who wants to connect to you.';
+
 class PcOwnCode extends StatelessWidget {
   const PcOwnCode({Key? key}) : super(key: key);
 
   /// Small line under the Connect button, and the hint under it.
   static const rowHeight = 32.0;
-  static const hintHeight = 20.0;
+  static const hintHeight = 24.0;
   static const height = rowHeight + hintHeight;
 
   @override
@@ -1972,17 +2021,23 @@ class PcOwnCode extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           row,
-          // What the code is for: smaller and dimmer than the code, centred.
+          // What the code is for: easy to read, in the secondary text
+          // colour of "(remote computer)"; one line, never wrapped (scaled
+          // down only if the column were ever too narrow).
           SizedBox(
             height: hintHeight,
-            child: Text('Provide it to the person connecting to you.',
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontFamily: kPcUiFont,
-                    fontSize: 12,
-                    color: PcColors.muted)),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(kPcOwnCodeHint,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: 15,
+                        color: PcColors.soft)),
+              ),
+            ),
           ),
         ],
       ),
@@ -2001,6 +2056,42 @@ final pcHomeColumnKey = GlobalKey();
 /// The prompt cards (install, update, permissions) above the column, measured.
 final pcHomeCardsKey = GlobalKey();
 
+/// Above the code field inside the centred code column: the same height as
+/// this PC's code line below it, so the field and Connect stay centred.
+const double kPcColumnTopSpacer = 10 + PcOwnCode.height;
+
+/// Where the prompt cards go: [child] centred across, its top level with
+/// the top of Favorites (just under the title bar, [top] being the title
+/// bar's bottom). Laid over the page: nothing else moves when a card shows
+/// or goes; the window's minimum keeps the code field clear of it.
+class PcCardsSlot extends StatelessWidget {
+  const PcCardsSlot({super.key, required this.top, required this.child});
+  final double top;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CustomSingleChildLayout(
+        delegate: _PcCardsLayout(top + kPcFavoritesTop - kPcCaptionHeight),
+        child: child,
+      );
+}
+
+class _PcCardsLayout extends SingleChildLayoutDelegate {
+  _PcCardsLayout(this.top);
+  final double top;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) =>
+      Offset((size.width - child.width) / 2, top);
+
+  @override
+  bool shouldRelayout(_PcCardsLayout old) => old.top != top;
+}
+
 /// Favorites column width (the approved size; never narrower).
 const double kPcFavoritesWidth = 240;
 
@@ -2011,7 +2102,6 @@ const double kPcMinGap = 12;
 const double kPcStatusLeft = 18, kPcStatusBottom = 16;
 const double kPcFavoritesRight = 14, kPcFavoritesBottom = 12;
 const double kPcFavoritesTop = kPcCaptionHeight + 10;
-const double kPcCardsTop = 8;
 const double kPcArtTop = kPcCaptionHeight + 4, kPcArtBottom = 78;
 const double kPcArtColumn = 420;
 
@@ -2037,8 +2127,13 @@ Size pcHomeMinBody({
   }
   // Height: the column, centred, clear of the title bar and the cards above
   // and of the status line below.
-  final above = math.max(kPcCaptionHeight + kPcMinGap,
-      cards.height > 0 ? kPcCardsTop + cards.height + kPcMinGap : 0.0);
+  // A card sits at the top, level with Favorites; the code field (below the
+  // column's top spacer) stays a gap below it.
+  final above = math.max(
+      kPcCaptionHeight + kPcMinGap,
+      cards.height > 0
+          ? kPcFavoritesTop + cards.height + kPcMinGap - kPcColumnTopSpacer
+          : 0.0);
   final below = kPcStatusBottom + status.height + kPcMinGap;
   var h = column.height + 2 * math.max(above, below);
   // Favorites from under the title bar down; clear of the status line when
@@ -2088,14 +2183,26 @@ class PcTitleBarDoubleClick extends StatelessWidget {
 }
 
 /// The title bar's colour (the skin's, darker than the window), drawn under
-/// the home page's content and the caption strip.
+/// the home page's content and the caption strip, with a thin, subtle line
+/// in the skin's accent along its bottom edge (drawn inside the bar, so
+/// nothing moves), so the bar reads clearly on near-black skins too.
 class PcTitleBarBackground extends StatelessWidget {
   const PcTitleBarBackground({Key? key}) : super(key: key);
 
   @override
-  Widget build(BuildContext context) =>
-      IgnorePointer(child: ColoredBox(color: PcSkin.current.bar));
+  Widget build(BuildContext context) => IgnorePointer(
+          child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: PcSkin.current.bar,
+          border: Border(
+              bottom: BorderSide(
+                  color: PcSkin.current.accent.withOpacity(.28), width: 1)),
+        ),
+      ));
 }
+
+/// The red of "Service not running" and the menu's Disconnect.
+const kPcDangerRed = Color(0xFFE5484D);
 
 /// Height of the frameless home screen's top strip (drag area and window buttons).
 const double kPcCaptionHeight = 46;
@@ -2436,6 +2543,8 @@ class PcSideMenu extends StatefulWidget {
     this.onAbout,
     this.onSetupHome,
     this.onRecover,
+    this.onDisconnect,
+    this.onConnections,
     this.width = 260,
     this.bottomInset = 0,
   }) : super(key: key);
@@ -2459,6 +2568,11 @@ class PcSideMenu extends StatefulWidget {
   /// stick has no home PC) and "Recover access".
   final VoidCallback? onSetupHome;
   final VoidCallback? onRecover;
+
+  /// "Disconnect" and "Connections": only while someone is connected to
+  /// this PC (null otherwise).
+  final VoidCallback? onDisconnect;
+  final VoidCallback? onConnections;
   final double width;
 
   /// Space left free at the bottom (compact mode keeps its bottom bar visible).
@@ -2592,6 +2706,22 @@ class _PcSideMenuState extends State<PcSideMenu>
                         const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
                     child: Divider(height: 1, color: PcColors.edge),
                   ),
+                  // Red while someone is connected to this PC; greyed
+                  // "No active connection" otherwise (after Disconnect too).
+                  if (widget.onDisconnect != null)
+                    _PcPanelItem(
+                        icon: Icons.link_off_rounded,
+                        label: 'Disconnect',
+                        color: kPcDangerRed,
+                        onTap: () => _run(widget.onDisconnect!))
+                  else if (!pcIsPortable())
+                    const _PcPanelItem(
+                        icon: Icons.link_off_rounded,
+                        label: 'No active connection',
+                        onTap: null),
+                  if (widget.onConnections != null)
+                    _item(Icons.people_outline_rounded, 'Connections',
+                        widget.onConnections!),
                   _item(Icons.settings_outlined, translate('Settings'),
                       widget.onSettings),
                   _item(Icons.history, 'Recent & saved PCs', widget.onRecent),
@@ -2816,9 +2946,15 @@ class PcSkinPicker extends StatelessWidget {
 
 class _PcPanelItem extends StatefulWidget {
   const _PcPanelItem(
-      {required this.icon, required this.label, required this.onTap});
+      {required this.icon,
+      required this.label,
+      required this.onTap,
+      this.color});
   final IconData icon;
   final String label;
+
+  /// The label and icon colour (hover too), e.g. red for Disconnect.
+  final Color? color;
 
   /// Null: greyed out.
   final VoidCallback? onTap;
@@ -2854,7 +2990,8 @@ class _PcPanelItemState extends State<_PcPanelItem> {
   @override
   Widget build(BuildContext context) {
     if (widget.onTap == null) return _disabled();
-    final color = _hover ? PcColors.accent : PcColors.text;
+    final color =
+        widget.color ?? (_hover ? PcColors.accent : PcColors.text);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),

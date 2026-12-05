@@ -585,18 +585,11 @@ class ServerModel with ChangeNotifier {
         closable: false,
         onTap: () {},
         page: desktop.buildConnectionCard(client)));
-    // PC Always: less intrusive. A connection already let in (PC PIN or a
-    // paired stick) never shows its window or takes the focus: it stays in
-    // the taskbar. Only one waiting for approval comes to the front.
-    Future.delayed(Duration.zero, () async {
-      if (!hideCm && !client.authorized) windowOnTop(null);
-    });
-    // Only do the hidden task when on Desktop.
-    if (client.authorized && isDesktop) {
-      cmHiddenTimer = Timer(const Duration(milliseconds: 1500), () {
-        if (!hideCm) windowManager.minimize();
-        cmHiddenTimer = null;
-      });
+    // PC Always: a connection already let in (PC PIN or a paired stick)
+    // never shows the window, not even on the taskbar. One waiting for
+    // approval brings it forward (see showCmWindow).
+    if (desktopType == DesktopType.cm && !hideCm) {
+      Future.delayed(Duration.zero, () => showCmWindow());
     }
     parent.target?.chatModel
         .updateConnIdOfKey(MessageKey(client.peerId, client.id));
@@ -750,6 +743,11 @@ class ServerModel with ChangeNotifier {
     tabController.jumpTo(index);
   }
 
+  /// PC Always: "Connections" in the home window's gear menu.
+  void pcShowOnDemand() {
+    if (desktopType == DesktopType.cm) pcShowCmOnDemand();
+  }
+
   void setShowElevation(bool show) {
     if (_showElevation != show) {
       _showElevation = show;
@@ -770,7 +768,11 @@ class ServerModel with ChangeNotifier {
           } else {
             // Has incoming phone call, let's set the window on top.
             Future.delayed(Duration.zero, () {
-              windowOnTop(null);
+              if (desktopType == DesktopType.cm) {
+                showCmWindow(front: true);
+              } else {
+                windowOnTop(null);
+              }
             });
           }
         }

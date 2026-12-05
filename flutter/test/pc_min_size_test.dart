@@ -56,12 +56,18 @@ void main() {
               maximized: false, current: const Size(2496, 1009), min: minSize),
           PcWindowStep.large);
     });
-    test('medium is 65% of the work area, within minimum and work area', () {
+    test('medium is 1120x700, 16:10, within minimum and work area', () {
       expect(pcMediumWindowSize(minSize, const Size(3840, 1552)),
-          const Size(2496, 1008.8000000000001));
+          const Size(1120, 700));
+      expect(pcMediumWindowSize(minSize, const Size(1366, 728)),
+          const Size(1120, 700));
+      // A smaller screen: the same shape, fitted to the work area.
+      final m = pcMediumWindowSize(minSize, const Size(1024, 600));
+      expect(m.width / m.height, closeTo(1.6, 1e-9));
+      expect(m.height, closeTo(600, 1e-9));
       // A small screen: never below the minimum.
       expect(pcMediumWindowSize(minSize, const Size(1280, 400)),
-          const Size(908, 346));
+          const Size(908, 400));
       // A minimum larger than the screen: the screen wins.
       expect(pcMediumWindowSize(const Size(2000, 900), const Size(1280, 720)),
           const Size(1280, 720));

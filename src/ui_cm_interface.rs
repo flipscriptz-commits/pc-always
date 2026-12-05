@@ -198,6 +198,10 @@ pub trait InvokeUiCM: Send + Clone + 'static + Sized {
     fn update_voice_call_state(&self, client: &Client);
 
     fn file_transfer_log(&self, action: &str, log: &str);
+
+    /// PC Always: show the connection window ("Connections" in the home
+    /// window's gear menu).
+    fn pca_show(&self) {}
 }
 
 impl<T: InvokeUiCM> Deref for ConnectionManager<T> {
@@ -460,6 +464,39 @@ pub fn get_clients_state() -> String {
     serde_json::to_string(&res).unwrap_or("".into())
 }
 
+/// PC Always: the IPC request name the home window sends to the connection
+/// manager (see `pca_cm_command`).
+pub const PCA_CM: &str = "pca-cm";
+
+/// PC Always: "count" (connections let in and still connected), "disconnect"
+/// (ends every session, as the window's Disconnect button does) or "show"
+/// (shows the connection window). Returns the count, or "ok".
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn pca_cm_command<T: InvokeUiCM>(cm: &ConnectionManager<T>, cmd: &str) -> String {
+    match cmd {
+        "count" => CLIENTS
+            .read()
+            .unwrap()
+            .values()
+            .filter(|c| c.authorized && !c.disconnected)
+            .count()
+            .to_string(),
+        "disconnect" => {
+            for c in CLIENTS.read().unwrap().values() {
+                if !c.disconnected {
+                    allow_err!(c.tx.send(Data::Close));
+                }
+            }
+            "ok".to_owned()
+        }
+        "show" => {
+            cm.ui_handler.pca_show();
+            "ok".to_owned()
+        }
+        _ => "".to_owned(),
+    }
+}
+
 #[inline]
 pub fn get_clients_length() -> usize {
     let clients = CLIENTS.read().unwrap();
@@ -563,6 +600,14 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         self.file_transfer_enabled = _file_transfer_enabled;
                                     }
                                     self.running = true;
+                                    break;
+                                }
+                                // PC Always: the home window's gear menu asks how many
+                                // are connected, or for "Disconnect" / "Connections".
+                                // Not a connection: answer and end this IPC task.
+                                Data::Config((name, value)) if name == PCA_CM && self.conn_id == 0 => {
+                                    let reply = pca_cm_command(&self.cm, value.as_deref().unwrap_or(""));
+                                    allow_err!(self.stream.send(&Data::Config((name, Some(reply)))).await);
                                     break;
                                 }
                                 Data::Close => {

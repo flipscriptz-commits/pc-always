@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/connection_page_title.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
@@ -200,11 +201,16 @@ class ConnectionPage extends StatefulWidget {
       this.belowConnect,
       this.showPeers,
       this.peersTopInset = 0,
+      this.pcTitleBarHeight = kPcCaptionHeight,
       this.onHelp})
       : super(key: key);
 
   /// The "?" in the code field opens Help.
   final VoidCallback? onHelp;
+
+  /// PC Always layout: the title bar's height in this page's (scaled) pixels;
+  /// the prompt cards sit in the gap between it and the code field.
+  final double pcTitleBarHeight;
 
   /// When set, the PC Always home layout is used and this widget (help cards)
   /// is shown near the bottom. When null, the original layout is used.
@@ -581,7 +587,10 @@ class _ConnectionPageState extends State<ConnectionPage>
                                   contentPadding: const EdgeInsets.symmetric(
                                       horizontal: 15, vertical: 13)),
                           controller: fieldTextEditingController,
-                          inputFormatters: [IDTextInputFormatter()],
+                          inputFormatters: [
+                            if (pc) const _PcPastedCode(),
+                            IDTextInputFormatter()
+                          ],
                           onChanged: (v) {
                             _idController.id = v;
                           },
@@ -781,18 +790,31 @@ class _ConnectionPageState extends State<ConnectionPage>
                 const SizedBox(height: 10 + PcOwnCode.height),
                 _buildPcCodeField(context, hint: true),
                 const SizedBox(height: 8),
-                PcConnectButton(onPressed: () => onConnect()),
+                // The Connect row: Connect centred and "?" at the right end
+                // (below the field's line, so the field and Connect stay
+                // where they were).
+                Stack(alignment: Alignment.center, children: [
+                  PcConnectButton(onPressed: () => onConnect()),
+                  if (widget.onHelp != null)
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(child: _buildPcHelpIcon()),
+                    ),
+                ]),
                 const SizedBox(height: 10),
                 const PcOwnCode(),
               ],
             ),
           ),
         ),
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 8,
-          child: Center(
+        // The prompt cards (install, update, permissions): centred in the
+        // gap between the title bar and the code field, over the page, so
+        // nothing moves when one shows or goes.
+        Positioned.fill(
+          child: PcCardsSlot(
+            top: widget.pcTitleBarHeight,
             child: SizedBox(
                 key: pcHomeCardsKey, width: 420, child: widget.belowConnect!),
           ),
@@ -870,28 +892,11 @@ class _ConnectionPageState extends State<ConnectionPage>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // How to get the code: only the ways this build really offers.
-        Tooltip(
-          message: kPcCodeHelp,
-          waitDuration: const Duration(milliseconds: 500),
-          preferBelow: true,
-          textStyle: TextStyle(
-              fontFamily: kPcUiFont,
-              fontSize: 12.5,
-              height: 1.45,
-              color: PcColors.text),
-          decoration: BoxDecoration(
-            color: PcSkin.current.bar,
-            border: Border.all(color: PcColors.accent.withOpacity(.5)),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Stack(
-            children: [
-              _buildIdAutocomplete(context),
-              Positioned.fill(child: _buildPcFieldOverlay()),
-            ],
-          ),
+        Stack(
+          children: [
+            _buildIdAutocomplete(context),
+            Positioned.fill(child: _buildPcFieldOverlay()),
+          ],
         ),
         if (hint)
           // Pulled up under the digits (the field has its own padding).
@@ -928,46 +933,56 @@ class _ConnectionPageState extends State<ConnectionPage>
                 child: IgnorePointer(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text('Enter PC code',
-                        style: TextStyle(
-                          fontFamily: kPcCodeFont,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 20 * .02,
-                          color: focused ? PcColors.grey : PcColors.soft,
-                        )),
+                    // While focused: a blinking cursor just before it (the
+                    // field's own cursor shows once typing starts).
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      Text('Enter PC code',
+                          style: TextStyle(
+                            fontFamily: kPcCodeFont,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 20 * .02,
+                            color: focused ? PcColors.grey : PcColors.soft,
+                          )),
+                      if (focused)
+                        const Positioned(
+                            left: -9, top: 1, bottom: 1, child: _PcBlinkCaret()),
+                    ]),
                   ),
                 ),
               ),
             ),
+          // The link icon, at the left end of the box as in build 34 (same
+          // place, size and colour), now with its hover line and a click
+          // that puts the cursor in the box. Not under IgnorePointer, so
+          // hover reaches it; the rest of the box keeps its clicks.
           Positioned(
             left: 2,
             top: 0,
             bottom: 0,
-            child: IgnorePointer(
-              child: Center(
-                child: Icon(Icons.link_rounded,
-                    size: 21,
-                    color: PcColors.accent.withOpacity(focused ? 1 : .8)),
-              ),
-            ),
+            child: Center(
+                child: PcLinkIcon(
+                    focused: focused,
+                    onTap: () => _idFocusNode.requestFocus())),
           ),
-          if (widget.onHelp != null)
-            Positioned(
-              right: 0,
-              top: 0,
-              bottom: 0,
-              child: Center(child: _buildPcHelpIcon()),
-            ),
         ]);
       }),
     );
   }
 
   Widget _buildPcHelpIcon() {
+    // One short line on hover; a click opens the full Help page.
     return Tooltip(
-      message: 'Help',
-      waitDuration: const Duration(milliseconds: 500),
+      message: 'Where do I find the PC code? Click for help.',
+      waitDuration: const Duration(milliseconds: 400),
+      textStyle: TextStyle(
+          fontFamily: kPcUiFont, fontSize: 12.5, color: PcColors.text),
+      decoration: BoxDecoration(
+        color: PcSkin.current.bar,
+        border: Border.all(color: PcColors.accent.withOpacity(.5)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       child: InkWell(
         borderRadius: BorderRadius.circular(17),
         onTap: widget.onHelp,
@@ -989,17 +1004,57 @@ class _ConnectionPageState extends State<ConnectionPage>
 /// Height of the "(remote computer)" line under the code field.
 const double _kPcRemoteHintHeight = 20;
 
-/// Hover help on "Enter PC code".
-const kPcCodeHelp = 'Where do I find the PC code?\n'
-    'On the PC you want to reach, PC Always shows it as "Your code" under '
-    'Connect. The person there can read it out, or copy it and send it to '
-    'you.\n\n'
-    'Is there another way to get it?\n'
-    'Yes. On that PC: gear menu > "This PC\'s code" (at the top).\n\n'
-    "What's my home PC's code?\n"
-    "It's the start of your recovery code.\n\n"
-    'Do I have to type a code every time?\n'
-    'No. PCs saved under Favorites connect with one click.\n\n'
-    "Why doesn't my USB stick have a code?\n"
-    'A stick only connects out. PC Always must be installed on the PC you '
-    'want to reach.';
+/// A blinking text cursor (the field's own one is hidden while it is empty).
+class _PcBlinkCaret extends StatefulWidget {
+  const _PcBlinkCaret();
+
+  @override
+  State<_PcBlinkCaret> createState() => _PcBlinkCaretState();
+}
+
+class _PcBlinkCaretState extends State<_PcBlinkCaret> {
+  bool _on = true;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 530),
+        (_) => mounted ? setState(() => _on = !_on) : null);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+      opacity: _on ? 1 : 0,
+      child: Container(width: 2, color: PcColors.accent));
+}
+
+/// A pasted PC code keeps only its digits when it was copied with dashes,
+/// dots or a label (e.g. "***REMOVED***", "Your code: ***REMOVED***"), so it
+/// connects as typed. Typing is not changed.
+class _PcPastedCode extends TextInputFormatter {
+  const _PcPastedCode();
+
+  static final _nonDigit = RegExp(r'[^0-9]');
+
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    final added = newValue.text.length - oldValue.text.length;
+    if (added < 2) return newValue;
+    final digits = newValue.text.replaceAll(_nonDigit, '');
+    if (digits == newValue.text.replaceAll(RegExp(r'\s'), '') ||
+        digits.length < 9 ||
+        digits.length > 10) {
+      return newValue;
+    }
+    return TextEditingValue(
+        text: digits, selection: TextSelection.collapsed(offset: digits.length));
+  }
+}

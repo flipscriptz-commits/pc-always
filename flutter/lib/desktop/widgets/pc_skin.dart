@@ -6,6 +6,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
+/// A title bar for the background [bg]: the same hue and saturation, at 40%
+/// of its lightness.
+Color pcDarkerBar(Color bg) {
+  final hsl = HSLColor.fromColor(bg);
+  return hsl.withLightness(hsl.lightness * .4).toColor();
+}
+
 class PcSkin {
   const PcSkin({
     required this.id,
@@ -40,11 +47,10 @@ class PcSkin {
   /// darker and faintly tinted with the accent.
   final Color? titleBar;
 
-  /// The title bar's colour: darker than the window, so it is clear where to
-  /// grab it.
-  Color get bar =>
-      titleBar ??
-      Color.lerp(Color.lerp(bg, accent, .07)!, Colors.black, .38)!;
+  /// The title bar's colour: clearly darker than the window, so it never
+  /// blends in. Made from this skin's own background (same hue, 40% of its
+  /// lightness); [titleBar] overrides it.
+  Color get bar => titleBar ?? pcDarkerBar(bg);
 
   static const _ink = Color(0xFF0B0B0C);
 
@@ -56,8 +62,7 @@ class PcSkin {
       accent: Color(0xFF55ACEE),
       accent2: Color(0xFF4267B2),
       onAccent: Colors.white,
-      bgAsset: 'assets/pc_electric_bg.svg',
-      titleBar: Color(0xFF030C1E));
+      bgAsset: 'assets/pc_electric_bg.svg');
   static const yellow = PcSkin(
       id: 'yellow',
       name: 'Black & Yellow',

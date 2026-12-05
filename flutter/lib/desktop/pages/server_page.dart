@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
+import 'package:flutter_hbb/main.dart' show hideCmWindow;
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
 import 'package:flutter_hbb/utils/platform_channel.dart';
@@ -335,6 +336,15 @@ class ConnectionManagerState extends State<ConnectionManager>
   }
 
   Future<bool> handleWindowCloseButton() async {
+    // PC Always: closing the window only hides it; the sessions go on
+    // ("Disconnect" ends them). With someone waiting for approval it closes
+    // as before, which turns them away.
+    if (isWindows &&
+        !gFFI.serverModel.clients
+            .any((c) => !c.authorized && !c.disconnected)) {
+      await hideCmWindow();
+      return false;
+    }
     var tabController = gFFI.serverModel.tabController;
     final connLength = tabController.length;
     if (connLength <= 1) {
@@ -371,7 +381,11 @@ Widget buildConnectionCard(Client client) {
         client.type_() == ClientType.file ||
                 client.type_() == ClientType.portForward ||
                 client.type_() == ClientType.terminal ||
-                client.disconnected
+                client.disconnected ||
+                // PC Always: while waiting for approval the window is small:
+                // the request and Accept / Dismiss only (toggles afterwards,
+                // under Connections).
+                !client.authorized
             ? Offstage()
             : _PrivilegeBoard(client: client),
         Expanded(

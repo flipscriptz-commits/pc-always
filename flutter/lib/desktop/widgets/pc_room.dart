@@ -6,11 +6,13 @@
 // size and place once nothing needs room any more.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
@@ -224,8 +226,6 @@ class _PcRoomyState extends State<PcRoomy> {
 final Map<String, Size> _pcMainMinParts = {};
 Size? _pcMainMinApplied;
 
-/// First launch: the window opens at its measured minimum size, centred.
-bool pcOpenAtMinimum = false;
 
 /// The main window's frame (window size minus content), last measured while
 /// the window was neither maximised nor full screen.
@@ -269,7 +269,7 @@ Future<void> _pcApplyMainMin() async {
     h = math.max(h, s.height);
   }
   final min = Size(w.ceilToDouble(), h.ceilToDouble());
-  if (_pcMainMinApplied == min && !pcOpenAtMinimum) return;
+  if (_pcMainMinApplied == min) return;
   _pcMainMinApplied = min;
   final frame = await windowManager.getBounds();
   final work = await _workAreaFor(frame);
@@ -277,12 +277,6 @@ Future<void> _pcApplyMainMin() async {
       ? min
       : Size(math.min(min.width, work.width), math.min(min.height, work.height));
   await windowManager.setMinimumSize(fit);
-  if (pcOpenAtMinimum) {
-    pcOpenAtMinimum = false;
-    await windowManager.setSize(fit);
-    await windowManager.center();
-    return;
-  }
   if (await windowManager.isMaximized() || await windowManager.isFullScreen()) {
     return;
   }
@@ -361,15 +355,30 @@ PcWindowStep pcNextWindowStep(
   return atMin ? PcWindowStep.medium : PcWindowStep.large;
 }
 
-/// Medium: 65% of the work area, at least the minimum, at most the work area.
-Size pcMediumWindowSize(Size min, Size work) => Size(
-    (work.width * .65).clamp(math.min(min.width, work.width), work.width),
-    (work.height * .65).clamp(math.min(min.height, work.height), work.height));
+/// The medium window size: 1120x700 (16:10).
+const kPcMediumSize = Size(1120, 700);
+
+/// Medium: [kPcMediumSize], made smaller in the same 16:10 shape on a screen
+/// without room for it (fitted to the work area); never below the minimum
+/// and never larger than the work area.
+Size pcMediumWindowSize(Size min, Size work) {
+  final k = math.min(
+      1.0,
+      math.min(work.width / kPcMediumSize.width,
+          work.height / kPcMediumSize.height));
+  return Size(
+      (kPcMediumSize.width * k)
+          .clamp(math.min(min.width, work.width), work.width),
+      (kPcMediumSize.height * k)
+          .clamp(math.min(min.height, work.height), work.height));
+}
 
 /// The home window's maximize button and title-bar double-click: steps to
 /// the next of the three sizes. Small and medium are centred on the
 /// monitor's work area; the minimum and the screen clamp still apply.
 Future<void> pcCycleWindowSize() async {
+  // Not a drag: the next start opens at 1120x700 again.
+  pcForgetHomeDrag();
   try {
     if (await windowManager.isFullScreen()) return;
     final maximized = await windowManager.isMaximized();
@@ -400,4 +409,127 @@ Future<void> pcCycleWindowSize() async {
   } catch (e) {
     debugPrint('PC Always window size: $e');
   }
+}
+
+// ---------------------------------------------------------------------------
+// The home window's size at start: never maximised or full screen on its own;
+// the size of the user's last manual drag (a corner or an edge) if that was
+// the last size change, otherwise 1120x700 ([pcMediumWindowSize]), centred.
+// Always fitted to the monitor's work area and never below the minimum (the
+// minimum grows the window once the content is measured).
+
+const _kPcHomeDragKey = 'pca-home-drag-size';
+
+/// The frame (logical pixels) the user last dragged the home window to, or
+/// null. Its place follows later moves.
+Rect? pcHomeDragFrame() {
+  try {
+    final v = bind
+        .mainGetLocalOption(key: _kPcHomeDragKey)
+        .split(',')
+        .map(double.tryParse)
+        .toList();
+    if (v.length != 4 || v.contains(null)) return null;
+    final r = Rect.fromLTWH(v[2]!, v[3]!, v[0]!, v[1]!);
+    return r.width <= 0 || r.height <= 0 ? null : r;
+  } catch (_) {
+    return null;
+  }
+}
+
+void _pcSetHomeDrag(String v) {
+  try {
+    bind.mainSetLocalOption(key: _kPcHomeDragKey, value: v);
+  } catch (_) {}
+}
+
+void _pcSaveHomeDrag(Rect r) => _pcSetHomeDrag(
+    '${r.width.round()},${r.height.round()},${r.left.round()},${r.top.round()}');
+
+/// The last size change was not a drag (maximise button, double-click,
+/// Windows maximise): forget the dragged size.
+void pcForgetHomeDrag() {
+  if (pcHomeDragFrame() != null) _pcSetHomeDrag('');
+}
+
+/// Where the home window last was (RustDesk's saved frame), to open on the
+/// same monitor.
+Offset? _pcLastHomePlace() {
+  try {
+    final m = jsonDecode(bind.getLocalFlutterOption(k: 'wm_Main'));
+    final x = (m['offsetWidth'] as num?)?.toDouble(),
+        y = (m['offsetHeight'] as num?)?.toDouble();
+    return x == null || y == null ? null : Offset(x, y);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Sizes and places the home window as it opens (see above), in one step
+/// and instead of RustDesk's restore (which could maximise it). Call before
+/// it is shown.
+Future<void> pcOpenHomeWindow() async {
+  try {
+    final drag = pcHomeDragFrame();
+    if (drag != null) {
+      await windowManager.setBounds(await pcFitOnScreen(drag));
+      return;
+    }
+    final last = _pcLastHomePlace();
+    final work = await _workAreaFor(last == null
+        ? await windowManager.getBounds()
+        : Rect.fromLTWH(last.dx, last.dy, 1, 1));
+    if (work == null) {
+      await windowManager.setSize(kPcMediumSize);
+      await windowManager.center();
+      return;
+    }
+    final size = pcMediumWindowSize(_pcMainMinApplied ?? Size.zero, work.size);
+    await windowManager.setBounds(Rect.fromCenter(
+        center: work.center, width: size.width, height: size.height));
+  } catch (e) {
+    debugPrint('PC Always open size: $e');
+  }
+}
+
+/// Remembers a manual drag (window_manager reports "resized" only when a
+/// corner or edge drag ends) and its later moves; forgets it on maximise.
+class _PcHomeDragWatcher with WindowListener {
+  Future<Rect?> _normalFrame() async {
+    if (await windowManager.isMaximized() ||
+        await windowManager.isFullScreen() ||
+        await windowManager.isMinimized()) {
+      return null;
+    }
+    return windowManager.getBounds();
+  }
+
+  @override
+  void onWindowResized() async {
+    try {
+      final r = await _normalFrame();
+      if (r != null) _pcSaveHomeDrag(r);
+    } catch (_) {}
+  }
+
+  @override
+  void onWindowMoved() async {
+    try {
+      if (pcHomeDragFrame() == null) return;
+      final r = await _normalFrame();
+      if (r != null) _pcSaveHomeDrag(r);
+    } catch (_) {}
+  }
+
+  @override
+  void onWindowMaximize() => pcForgetHomeDrag();
+}
+
+_PcHomeDragWatcher? _pcHomeDragWatcher;
+
+/// Starts watching the home window for manual drags (once, after it opened).
+void pcWatchHomeDrag() {
+  if (_pcHomeDragWatcher != null) return;
+  _pcHomeDragWatcher = _PcHomeDragWatcher();
+  windowManager.addListener(_pcHomeDragWatcher!);
 }

@@ -18,6 +18,7 @@ import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_help_page.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_paired_devices.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_about.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_welcome.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_recovery.dart';
@@ -91,6 +92,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   /// Gear menu panel (slides in from the right).
   final RxBool _showMenu = false.obs;
+
+  /// How many are connected to this PC (asked of the connection window while
+  /// the gear menu is open): "Disconnect" and "Connections" show when > 0.
+  final RxInt _pcIncoming = 0.obs;
+
+  Future<void> _pcCheckIncoming() async {
+    if (pcIsPortable()) return;
+    final n = int.tryParse(await bind.mainGetCommon(key: 'pca-cm-count')) ?? 0;
+    _pcIncoming.value = n;
+  }
 
   /// Screens drawn inside the home page that need more room than the bar
   /// (gear menu, Recent & saved PCs, Help, PC PIN setup): the window grows
@@ -171,6 +182,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             onRecover: pcIsPortable() ? () => showPcRecover(context) : null,
             onHelp: () => _showHelp.value = true,
             onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
+            onDisconnect: _pcIncoming.value > 0
+                ? () {
+                    _pcIncoming.value = 0;
+                    bind.mainGetCommon(key: 'pca-cm-disconnect');
+                    showToast('Disconnected',
+                        timeout: const Duration(seconds: 2));
+                  }
+                : null,
+            onConnections: _pcIncoming.value > 0
+                ? () => bind.mainGetCommon(key: 'pca-cm-show')
+                : null,
           )),
     );
   }
@@ -300,6 +322,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               belowConnect: buildPcHelpCards(context),
               showPeers: _showPeers,
               peersTopInset: 52,
+              pcTitleBarHeight: kPcCaptionHeight / scale,
               onHelp: () => _showHelp.value = true,
             ),
           ),
@@ -983,6 +1006,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         text: x,
         button: b,
         onPressed: onPressed,
+        oneLine: content == 'Your installation is lower version.',
         onClose: closeButton == true
             ? () async {
                 if (closeOption != null) {
@@ -1109,7 +1133,23 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     for (final shown in [_showMenu, _showPeers, _showHelp, _needPin]) {
       _watchRoom(shown);
     }
+    _roomWorkers.add(ever<bool>(_showMenu, (open) {
+      if (open) _pcCheckIncoming();
+    }));
+    // First launch: the welcome, once the stick and PIN screens are done.
+    void welcome(_) {
+      if (_stickLocked.value || _needPin.value || !mounted) return;
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (mounted && !_stickLocked.value && !_needPin.value) {
+          pcMaybeShowWelcome(context);
+        }
+      });
+    }
+    _roomWorkers.add(ever<bool>(_stickLocked, welcome));
+    _roomWorkers.add(ever<bool>(_needPin, welcome));
+    WidgetsBinding.instance.addPostFrameCallback(welcome);
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
+      if (_showMenu.value) _pcCheckIncoming();
       if (_pinCheckTick++ % 3 == 0) {
         _checkPcPin();
       }

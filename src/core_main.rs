@@ -99,6 +99,11 @@ pub fn core_main() -> Option<CoreMainAction> {
                 _is_quick_support = true;
             } else if arg == "--no-server" {
                 no_server = true;
+            } else if arg == "--show-welcome" {
+                // PC Always: show the first-run welcome again (testing).
+                // Debug builds only: a release build ignores the flag.
+                #[cfg(debug_assertions)]
+                flutter_args.push(arg);
             } else if arg == "--demo-favorites" {
                 // PC Always: hidden demo Favorites for marketing screenshots.
                 // Debug builds only: a release build ignores the flag.

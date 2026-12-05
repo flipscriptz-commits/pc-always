@@ -1590,6 +1590,10 @@ pub mod connection_manager {
         fn file_transfer_log(&self, action: &str, log: &str) {
             self.push_event("cm_file_transfer_log", &[(action, log)]);
         }
+
+        fn pca_show(&self) {
+            self.push_event::<&str>("pca_show", &[]);
+        }
     }
 
     impl FlutterHandler {

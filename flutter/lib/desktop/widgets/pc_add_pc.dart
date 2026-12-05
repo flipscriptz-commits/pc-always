@@ -27,10 +27,10 @@ const kPcOneClick = 'one⁠-⁠click';
 /// then "Create One-Click Favorite".
 const kPcCreateConnection = 'Create One-Click Connection';
 
-/// The small line under that button in Favorites.
+/// What that button is for: its hover tooltip (beside the tile).
 const kPcCreateConnectionHint =
-    'If you connect to a specific computer often, create a $kPcOneClick '
-    'icon for it.';
+    'If you connect to a specific computer often, you can create a '
+    '$kPcOneClick icon for easy access. No PIN or code required.';
 
 /// Notes that [id] is being added, with "Remember" [remember].
 Future<void> pcSetAddPending(String id, bool remember) async {

@@ -74,9 +74,19 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   final RxBool desktopicon = true.obs;
   final RxBool printer = false.obs;
   final RxBool launchApp = true.obs;
+
+  /// PC Always: the four checkboxes sit under a collapsed "More options".
+  final RxBool showMore = false.obs;
   final RxBool showProgress = false.obs;
   final RxBool btnEnabled = true.obs;
   final RxBool cancelEnabled = true.obs;
+
+  /// PC Always: an older PC Always is installed here. No options page: it
+  /// shows "Updating PC Always" with a progress bar and updates at once, in
+  /// the same folder with the same options (the code, PIN, favorites and
+  /// pairings are kept by the install), then opens the home window.
+  final bool upgrade =
+      bind.mainIsInstalled() && bind.mainIsInstalledLowerVersion();
 
   // todo move to theme.
   final buttonStyle = OutlinedButton.styleFrom(
@@ -116,9 +126,50 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   void initState() {
     windowManager.addListener(this);
     super.initState();
+    if (upgrade) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+      return;
+    }
     if (printer.value) {
       _loadPrinterStatus();
     }
+  }
+
+  Future<void> _update() async {
+    if (printer.value) await _loadPrinterStatus();
+    if (!mounted) return;
+    launchApp.value = true;
+    _doInstall(controller.text);
+  }
+
+  Widget _buildUpdating(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Updating PC Always',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 22),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: const LinearProgressIndicator(minHeight: 6),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                  'Your code, PIN and favorites are kept. PC Always opens '
+                  'when the update is done.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium),
+            ],
+          ),
+        ).paddingSymmetric(horizontal: 32),
+      ),
+    );
   }
 
   @override
@@ -160,16 +211,20 @@ class _InstallPageBodyState extends State<_InstallPageBody>
 
   @override
   Widget build(BuildContext context) {
+    if (upgrade) return _buildUpdating(context);
     final double em = 13;
-    final isDarkTheme = MyTheme.currentThemeMode() == ThemeMode.dark;
     return Scaffold(
         backgroundColor: null,
         body: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(translate('Installation'),
+              Text('Install PC Always',
                   style: Theme.of(context).textTheme.headlineMedium),
+              Text('PC Always will be installed on this PC so you can reach it '
+                      'from anywhere.',
+                      style: Theme.of(context).textTheme.bodyMedium)
+                  .marginOnly(top: 8),
               Table(
                 columnWidths: const {
                   0: IntrinsicColumnWidth(),
@@ -179,8 +234,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                 children: [
                   TableRow(
                     children: [
-                      Text('${translate('Installation Path')}:')
-                          .marginOnly(right: 10),
+                      Text('Install to:').marginOnly(right: 10),
                       TextField(
                         controller: controller,
                         readOnly: true,
@@ -194,7 +248,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                           onPressed:
                               btnEnabled.value ? selectInstallPath : null,
                           style: buttonStyle,
-                          label: Text(translate('Change Path')),
+                          label: Text('Change path'),
                         ),
                       ),
                     ],
@@ -212,51 +266,54 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                   ),
                 ],
               ).marginSymmetric(vertical: 2 * em),
-              Option(startmenu, label: 'Create start menu shortcuts')
-                  .marginOnly(bottom: 7),
-              Option(desktopicon, label: 'Create desktop icon')
-                  .marginOnly(bottom: 7),
-              Option(printer, label: 'Install {$appName} Printer')
-                  .marginOnly(bottom: 7),
-              Option(launchApp, label: 'Launch ${getAppDisplayName()} when done'),
-              Container(
-                  padding: EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDarkTheme
-                        ? Color.fromARGB(135, 87, 87, 90)
-                        : Colors.grey[100],
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.grey),
+              // PC Always: the options, folded away (defaults unchanged).
+              InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => showMore.value = !showMore.value,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Obx(() => Icon(
+                        showMore.value
+                            ? Icons.expand_more_rounded
+                            : Icons.chevron_right_rounded,
+                        size: 20)),
+                    Text('More options').marginOnly(left: 4, right: 8),
+                  ],
+                ).paddingSymmetric(vertical: 4),
+              ),
+              Obx(() => showMore.value
+                  ? Column(
+                      children: [
+                        Option(startmenu, label: 'Create start menu shortcuts')
+                            .marginOnly(bottom: 7),
+                        Option(desktopicon, label: 'Create desktop icon')
+                            .marginOnly(bottom: 7),
+                        Option(printer, label: 'Install PC Always Printer')
+                            .marginOnly(bottom: 7),
+                        Option(launchApp, label: 'Open PC Always when done'),
+                      ],
+                    ).marginOnly(left: 24, top: 6)
+                  : const SizedBox.shrink()),
+              // PC Always: one short licence line.
+              Row(
+                children: [
+                  Text('By installing, you accept the '),
+                  InkWell(
+                    hoverColor: Colors.transparent,
+                    onTap: () => launchUrlString(kPcLicenceUrl),
+                    child: Tooltip(
+                      message: kPcLicenceUrl,
+                      child: Text(
+                        'licence (AGPL-3.0)',
+                        style: const TextStyle(
+                            decoration: TextDecoration.underline),
+                      ),
+                    ),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.info_outline_rounded, size: 32)
-                          .marginOnly(right: 16),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(translate('agreement_tip'))
-                              .marginOnly(bottom: em),
-                          InkWell(
-                            hoverColor: Colors.transparent,
-                            onTap: () => launchUrlString(kPcLicenceUrl),
-                            child: Tooltip(
-                              message: kPcLicenceUrl,
-                              child: Row(children: [
-                                Icon(Icons.launch_outlined, size: 16)
-                                    .marginOnly(right: 5),
-                                Text(
-                                  translate('End-user license agreement'),
-                                  style: const TextStyle(
-                                      decoration: TextDecoration.underline),
-                                )
-                              ]),
-                            ),
-                          ),
-                        ],
-                      )
-                    ],
-                  )).marginSymmetric(vertical: 2 * em),
+                  Text('.'),
+                ],
+              ).marginSymmetric(vertical: 2 * em),
               Row(
                 children: [
                   Expanded(
@@ -278,7 +335,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                   Obx(
                     () => ElevatedButton.icon(
                       icon: Icon(Icons.done_rounded, size: 16),
-                      label: Text(translate('Accept and Install')),
+                      label: Text('Install'),
                       onPressed: btnEnabled.value ? install : null,
                       style: buttonStyle,
                     ),
@@ -306,17 +363,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   Future<void> install() async {
     if (!btnEnabled.value) return;
     final installPath = controller.text;
-    do_install() {
-      btnEnabled.value = false;
-      cancelEnabled.value = false;
-      showProgress.value = true;
-      String args = '';
-      if (startmenu.value) args += ' startmenu';
-      if (desktopicon.value) args += ' desktopicon';
-      if (printer.value) args += ' printer';
-      if (!launchApp.value) args += ' nolaunch';
-      bind.installInstallMe(options: args, path: installPath);
-    }
+    do_install() => _doInstall(installPath);
 
     btnEnabled.value = false;
     try {
@@ -327,6 +374,18 @@ class _InstallPageBodyState extends State<_InstallPageBody>
     } finally {
       if (mounted && !showProgress.value) btnEnabled.value = true;
     }
+  }
+
+  void _doInstall(String installPath) {
+    btnEnabled.value = false;
+    cancelEnabled.value = false;
+    showProgress.value = true;
+    String args = '';
+    if (startmenu.value) args += ' startmenu';
+    if (desktopicon.value) args += ' desktopicon';
+    if (printer.value) args += ' printer';
+    if (!launchApp.value) args += ' nolaunch';
+    bind.installInstallMe(options: args, path: installPath);
   }
 
   void selectInstallPath() async {

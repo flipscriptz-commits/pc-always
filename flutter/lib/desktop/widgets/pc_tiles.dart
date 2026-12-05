@@ -72,7 +72,8 @@ void _migrateOldCounts(_FavMeta m) {
     final oldLast = bind.mainGetLocalOption(key: _kOldLastUsedKey);
     if (old.isEmpty && oldLast.isEmpty) return;
     if (old.isNotEmpty) {
-      _intMap(json.decode(old)).forEach((k, v) => m.counts[k] = (m.counts[k] ?? 0) + v);
+      _intMap(json.decode(old))
+          .forEach((k, v) => m.counts[k] = (m.counts[k] ?? 0) + v);
     }
     if (oldLast.isNotEmpty) {
       _intMap(json.decode(oldLast)).forEach((k, v) => m.last[k] = v);
@@ -357,7 +358,7 @@ class _PcQuickTilesState extends State<PcQuickTiles> {
           small: widget.small,
           icon: Icons.add_rounded,
           title: kPcCreateConnection,
-          subtitle: 'Save a PC here for $kPcOneClick connect',
+          subtitle: '',
           onTap: _addPc,
         ),
     ];
@@ -533,14 +534,15 @@ class _PcTileState extends State<_PcTile> {
                       fontSize: small ? 13 : 14.5,
                       fontWeight: FontWeight.w700,
                       color: pcTextOn(PcColors.bg))),
-              const SizedBox(height: 2),
-              Text(widget.subtitle,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: TextStyle(
-                      fontFamily: kPcUiFont,
-                      fontSize: small ? 11.5 : 12.5,
-                      color: PcColors.soft)),
+              if (widget.subtitle.isNotEmpty) const SizedBox(height: 2),
+              if (widget.subtitle.isNotEmpty)
+                Text(widget.subtitle,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: small ? 11.5 : 12.5,
+                        color: PcColors.soft)),
             ],
           ),
         ),
@@ -650,7 +652,9 @@ class _PcAddDialogState extends State<_PcAddDialog> {
       shape: RoundedRectangleBorder(
           side: BorderSide(color: PcColors.edge),
           borderRadius: BorderRadius.circular(16)),
+      // Centred at every size (it sat to one side when the dialog scaled).
       title: Text(kPcCreateConnection,
+          textAlign: TextAlign.center,
           style: TextStyle(
               fontFamily: kPcUiFont,
               fontWeight: FontWeight.w800,
@@ -751,7 +755,6 @@ class _PcAddDialogState extends State<_PcAddDialog> {
 
 /// Most tiles the Favorites column shows.
 const kPcMaxFavorites = 5;
-
 
 class _PcFav {
   const _PcFav(this.id, this.name, this.lastUsed, this.online,
@@ -854,24 +857,8 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
     final fg = pcTextOn(PcColors.bg);
     // "Create One-Click Connection" directly under the last tile, as wide as the
     // tiles (on its own when there are none yet).
-    final add = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PcAddFavTile(onTap: () => pcAddPc(context)),
-        // What the button is for: small and dim, directly under it.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 5, 4, 0),
-          child: Text(kPcCreateConnectionHint,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  fontFamily: kPcUiFont,
-                  fontSize: 11,
-                  height: 1.35,
-                  color: pcTextOn(PcColors.bg).withOpacity(.5))),
-        ),
-      ],
-    );
+    // What the button is for: a hover tooltip beside it (no line under it).
+    final add = _PcAddFavTile(onTap: () => pcAddPc(context));
     if (favs.isEmpty) return SizedBox(width: widget.width, child: add);
     return SizedBox(
       width: widget.width,
@@ -932,11 +919,10 @@ class _PcAddFavTileState extends State<_PcAddFavTile> {
     final bg = PcColors.bg;
     final light = bg.computeLuminance() > .45;
     final accent = PcColors.accent;
-    final fill = Color.lerp(bg, light ? Colors.black : Colors.white,
-        _hover ? .09 : .02)!;
-    return Tooltip(
-      message: 'Save a PC here for $kPcOneClick connect',
-      waitDuration: const Duration(milliseconds: 600),
+    final fill = Color.lerp(
+        bg, light ? Colors.black : Colors.white, _hover ? .09 : .02)!;
+    return PcSideTooltip(
+      message: kPcCreateConnectionHint,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
@@ -974,9 +960,100 @@ class _PcAddFavTileState extends State<_PcAddFavTile> {
   }
 }
 
+/// A hover tooltip shown directly below [child], right edges aligned, with a
+/// small gap: it never covers the tile or its button and never reaches the
+/// title bar above. Appears after a short wait, goes when the pointer leaves.
+class PcSideTooltip extends StatefulWidget {
+  const PcSideTooltip({super.key, required this.message, required this.child});
+  final String message;
+  final Widget child;
+
+  @override
+  State<PcSideTooltip> createState() => _PcSideTooltipState();
+}
+
+class _PcSideTooltipState extends State<PcSideTooltip> {
+  final _link = LayerLink();
+  final _portal = OverlayPortalController();
+  Timer? _wait;
+
+  void _enter() {
+    _wait?.cancel();
+    _wait = Timer(const Duration(milliseconds: 450), () {
+      if (mounted) _portal.show();
+    });
+  }
+
+  void _exit() {
+    _wait?.cancel();
+    if (_portal.isShowing) _portal.hide();
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return OverlayPortal(
+      controller: _portal,
+      // In a loose Stack, so the follower is the tooltip's own size: just
+      // below the tile, right edges aligned.
+      overlayChildBuilder: (context) => Stack(children: [
+        CompositedTransformFollower(
+          link: _link,
+          targetAnchor: Alignment.bottomRight,
+          followerAnchor: Alignment.topRight,
+          offset: const Offset(0, 6),
+          child: Material(
+            type: MaterialType.transparency,
+            child: IgnorePointer(
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 250),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: PcSkin.current.bar,
+                  border: Border.all(color: PcColors.accent.withOpacity(.5)),
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withOpacity(.4), blurRadius: 12)
+                  ],
+                ),
+                child: Text(widget.message,
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: 12.5,
+                        height: 1.4,
+                        decoration: TextDecoration.none,
+                        fontWeight: FontWeight.w400,
+                        color: PcColors.text)),
+              ),
+            ),
+          ),
+        ),
+      ]),
+      child: CompositedTransformTarget(
+        link: _link,
+        child: MouseRegion(
+          onEnter: (_) => _enter(),
+          onExit: (_) => _exit(),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
 /// Text colour that reads on [bg] (dark text on a light skin).
 Color pcTextOn(Color bg) =>
     bg.computeLuminance() > .45 ? const Color(0xFF16181D) : Colors.white;
+
+/// Height of a favourite (one-click) tile.
+const double kPcFavTileHeight = 52;
 
 class _PcFavTile extends StatefulWidget {
   const _PcFavTile(
@@ -1003,12 +1080,14 @@ class _PcFavTileState extends State<_PcFavTile> {
     // Offline: greyed out.
     final dim = f.online ? 1.0 : .5;
     final selected = widget.first || _hover;
-    final fill = Color.lerp(bg, light ? Colors.black : Colors.white,
-        _hover ? .09 : .045)!;
+    final fill = Color.lerp(
+        bg, light ? Colors.black : Colors.white, _hover ? .09 : .045)!;
+    // A fixed height (not squeezed as the list grows): room for the name
+    // and the "last used" line.
     final tile = AnimatedContainer(
       duration: const Duration(milliseconds: 120),
-      height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 9),
+      height: kPcFavTileHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: fill,
         borderRadius: BorderRadius.circular(9),
@@ -1021,8 +1100,8 @@ class _PcFavTileState extends State<_PcFavTile> {
       child: Opacity(
         opacity: dim,
         child: Row(children: [
-          Icon(Icons.desktop_windows_outlined, size: 15, color: accent),
-          const SizedBox(width: 8),
+          Icon(Icons.desktop_windows_outlined, size: 17, color: accent),
+          const SizedBox(width: 9),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1033,10 +1112,11 @@ class _PcFavTileState extends State<_PcFavTile> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         fontFamily: kPcUiFont,
-                        fontSize: 13,
-                        height: 1.15,
+                        fontSize: 14,
+                        height: 1.25,
                         fontWeight: FontWeight.w600,
                         color: fg)),
+                const SizedBox(height: 2),
                 Text(f.lastUsed,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

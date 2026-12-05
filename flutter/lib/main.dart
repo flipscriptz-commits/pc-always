@@ -10,6 +10,8 @@ import 'package:flutter_hbb/common/widgets/overlay.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart' show pcOpensOnCodeScreen;
 import 'package:flutter_hbb/desktop/widgets/pc_fullscreen_bar.dart' show pcEnableFullscreenShortcut;
+import 'package:flutter_hbb/desktop/widgets/pc_welcome.dart'
+    show pcFirstLaunchNow, pcForceWelcome;
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/install_page.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart';
@@ -20,9 +22,6 @@ import 'package:flutter_hbb/desktop/screen/desktop_remote_screen.dart';
 import 'package:flutter_hbb/desktop/screen/desktop_terminal_screen.dart';
 import 'package:flutter_hbb/desktop/widgets/refresh_wrapper.dart';
 import 'package:flutter_hbb/models/state_model.dart';
-import 'package:flutter_hbb/native/win32.dart'
-    if (dart.library.html) 'package:flutter_hbb/web/win32.dart'
-    show pcShowMainWindowNoActivate;
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
@@ -42,6 +41,8 @@ WindowType? kWindowType;
 late List<String> kBootArgs;
 
 Future<void> main(List<String> args) async {
+  // PC Always: no debug output in release builds.
+  if (const bool.fromEnvironment("dart.vm.product")) debugPrint = (String? message, {int? wrapWidth}) {};
   earlyAssert();
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -162,23 +163,26 @@ void runMainApp(bool startService) async {
   final pcFirstLaunch = bind
       .getLocalFlutterOption(k: windowFramePrefix + WindowType.Main.name)
       .isEmpty;
+  pcFirstLaunchNow = pcFirstLaunch;
+  // Debug builds only: --show-welcome shows the welcome again.
+  pcForceWelcome = !const bool.fromEnvironment('dart.vm.product') &&
+      kBootArgs.contains('--show-welcome');
 
   // Set window option.
   WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
       isMainWindow: true, alwaysOnTop: alwaysOnTop);
   windowManager.waitUntilReadyToShow(windowOptions, () async {
     // Restore the location of the main window before window hide or show.
-    await restoreWindowPosition(WindowType.Main);
+    // PC Always: not for the home window (it could maximise it): its size
+    // and place are set by pcOpenHomeWindow below.
+    if (bind.isIncomingOnly()) await restoreWindowPosition(WindowType.Main);
     if (!bind.isIncomingOnly()) {
-      // PC Always: the first launch opens at the window's minimum size,
-      // centred; after that the size and position the user chose are restored
-      // (saved on every move and resize). The minimum is measured from the
-      // home screen's content once it is laid out (pcSetMainMinSize); a saved
-      // size smaller than that grows to it then.
-      pcOpenAtMinimum = pcFirstLaunch;
-      // Never larger than the work area of the monitor it opens on, and all
-      // of it on that monitor, whatever the screen setup it was saved on.
-      await pcFitWindowOnScreen();
+      // PC Always: never maximised or full screen on its own. It opens at
+      // the size of the user's last manual drag (if that was the last size
+      // change), otherwise at 1120x700, centred; fitted to the work area of
+      // its monitor. The minimum is measured from the home screen's content
+      // once it is laid out (pcSetMainMinSize); a smaller size grows to it.
+      await pcOpenHomeWindow();
       // Passcode and PIN screens open full size; the bar comes back after.
       if (await pcOpensOnCodeScreen()) {
         await pcOpenRoomy(centre: pcFirstLaunch);
@@ -195,6 +199,7 @@ void runMainApp(bool startService) async {
       // Move registration of active main window here to prevent from async visible check.
       rustDeskWinManager.registerActiveWindow(kWindowMainId);
     }
+    if (!bind.isIncomingOnly()) pcWatchHomeDrag();
     windowManager.setOpacity(1);
     windowManager.setTitle(getWindowName());
     // Do not use `windowManager.setResizable()` here.
@@ -311,6 +316,13 @@ void runMultiWindow(
   }
   // show window from hidden status
   WindowController.fromWindowId(kWindowId!).show();
+  // PC Always: a remote desktop session opens full screen (keys, Esc
+  // included, still go to the remote PC; the corner strip leaves it).
+  if (appType == kAppTypeDesktopRemote) {
+    Future.delayed(const Duration(milliseconds: 400), () {
+      if (stateGlobal.fullscreen.isFalse) stateGlobal.setFullscreen(true);
+    });
+  }
 }
 
 void runConnectionManagerScreen() async {
@@ -334,62 +346,83 @@ void runConnectionManagerScreen() async {
 
 bool _isCmReadyToShow = false;
 
-showCmWindow({bool isStartup = false}) async {
+/// PC Always: the connection window never shows on its own (not on screen,
+/// not on the taskbar). It shows while someone waits for approval or calls,
+/// and while asked for ("Connections" in the home window's gear menu).
+bool pcCmOnDemand = false;
+
+/// The connection window is on screen now; [_pcCmShownOnDemand]: as asked
+/// for ("Connections"), not for an approval request.
+bool _pcCmShown = false;
+bool _pcCmShownOnDemand = false;
+
+/// While someone waits for approval (or calls): a small window with their
+/// name, the request and Accept / Dismiss only.
+const Size kPcCmApprovalSize = Size(300, 260);
+
+bool _pcCmWanted() =>
+    pcCmOnDemand ||
+    gFFI.serverModel.clients.any((c) =>
+        (!c.authorized && !c.disconnected) || c.incomingVoiceCall);
+
+/// "Connections": show the connection window and bring it forward.
+Future<void> pcShowCmOnDemand() async {
+  pcCmOnDemand = true;
+  await showCmWindow(front: true);
+}
+
+/// Shows the connection window if it is wanted (see [_pcCmWanted]), else
+/// keeps it hidden. For an approval request (or a call) it is small, in the
+/// bottom-right corner, kept above other windows until answered, and never
+/// takes the focus. Asked for ("Connections"), it is the full window and
+/// comes forward. [front]: show it again even if it is already shown.
+showCmWindow({bool isStartup = false, bool front = false}) async {
   if (isStartup) {
-    // PC Always: shows in the bottom-right corner of the screen, without
-    // taking the focus, so the person at this PC sees who is connected and
-    // can press Disconnect. It comes to the front only to ask for approval
-    // (see ServerModel._addTab).
-    WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
-        size: kConnectionManagerWindowSizeClosedChat, alwaysOnTop: false);
-    await windowManager.waitUntilReadyToShow(windowOptions, null);
-    bind.mainHideDock();
-    // ensure initial window size to be changed
+    await hideCmWindow(isStartup: true);
+    if (_pcCmWanted()) await showCmWindow();
+    return;
+  }
+  if (!_isCmReadyToShow) return;
+  if (!_pcCmWanted()) {
+    await hideCmWindow();
+    return;
+  }
+  final onDemand = pcCmOnDemand;
+  if (!_pcCmShown || front || _pcCmShownOnDemand != onDemand) {
+    _pcCmShown = true;
+    _pcCmShownOnDemand = onDemand;
+    await windowManager.setAlwaysOnTop(!onDemand);
     await windowManager.setSizeAlignment(
-        kConnectionManagerWindowSizeClosedChat, Alignment.bottomRight);
+        onDemand ? kConnectionManagerWindowSizeClosedChat : kPcCmApprovalSize,
+        Alignment.bottomRight);
     await windowManager.setOpacity(1);
-    _pcCmToCorner();
-    _isCmReadyToShow = true;
-  } else if (_isCmReadyToShow) {
-    if (await windowManager.getOpacity() != 1) {
-      await windowManager.setSizeAlignment(
-          kConnectionManagerWindowSizeClosedChat, Alignment.bottomRight);
-      await windowManager.setOpacity(1);
-      _pcCmToCorner();
-    }
-    // Someone waiting for approval: then (only then) it comes forward.
-    if (gFFI.serverModel.clients
-        .any((c) => !c.authorized && !c.disconnected)) {
-      windowOnTop(null);
+    if (await windowManager.isMinimized()) await windowManager.restore();
+    if (onDemand) {
+      await windowManager.show();
+      await windowManager.focus();
+    } else {
+      await windowManager.show(inactive: true);
     }
   }
 }
 
-/// PC Always: the connection window shown where it is (the bottom-right
-/// corner), without taking the focus.
-void _pcCmToCorner() {
-  if (!(isWindows && pcShowMainWindowNoActivate())) {
-    windowManager.show(inactive: true);
-  }
-}
-
+/// Hides the connection window, also from the taskbar. Sessions go on.
 hideCmWindow({bool isStartup = false}) async {
+  pcCmOnDemand = false;
   if (isStartup) {
     WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
         size: kConnectionManagerWindowSizeClosedChat);
     windowManager.setOpacity(0);
     await windowManager.waitUntilReadyToShow(windowOptions, null);
     bind.mainHideDock();
-    await windowManager.minimize();
     await windowManager.hide();
+    _pcCmShown = false;
     _isCmReadyToShow = true;
-  } else if (_isCmReadyToShow) {
-    if (await windowManager.getOpacity() != 0) {
-      await windowManager.setOpacity(0);
-      bind.mainHideDock();
-      await windowManager.minimize();
-      await windowManager.hide();
-    }
+  } else if (_isCmReadyToShow && _pcCmShown) {
+    _pcCmShown = false;
+    await windowManager.setOpacity(0);
+    bind.mainHideDock();
+    await windowManager.hide();
   }
 }
 

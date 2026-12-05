@@ -1,6 +1,7 @@
 // PC Always: a way out of full screen that is always there. While a remote
 // session is full screen (by the app's own flag or the window's real state),
-// a small "Exit full screen" button is always shown at the top centre; one
+// a small "Exit full screen" button is always shown in the top-left corner
+// (clear of the session toolbar at the top centre); one
 // click leaves full screen. Hovering it also offers "Disconnect". In every
 // session window, full screen detected or not, pointing at the top edge
 // drops the same bar down. It does not
@@ -390,18 +391,10 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
           ),
         ],
       ));
-      // Same size as [extras], never seen and never takes clicks: keeps
-      // "Exit full screen" in the same centred spot whether or not
-      // Disconnect is showing.
-      Widget placeholder() => Visibility(
-            visible: false,
-            maintainSize: true,
-            maintainAnimation: true,
-            maintainState: true,
-            child: extras,
-          );
+      // Top-left corner: clear of the session toolbar (top centre) and of
+      // the remote PC's own window buttons (top right).
       return Align(
-        alignment: Alignment.topCenter,
+        alignment: Alignment.topLeft,
         // Never takes keyboard focus: every key (Esc included) keeps going
         // to the remote PC.
         child: ExcludeFocus(
@@ -411,12 +404,10 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
             onEnter: (_) => _setHover(true),
             onExit: (_) => _setHover(false),
             child: Padding(
-              padding: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.only(top: 4, left: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  placeholder(),
-                  const SizedBox(width: 4),
                   // Hovering the exit button or Disconnect keeps Disconnect up.
                   MouseRegion(
                     onEnter: (_) => _setHover(true),
@@ -433,9 +424,8 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
                             pcExitFullscreen('button');
                           }),
                         )),
-                        const SizedBox(width: 4),
                         // Disconnect to the right of the exit button.
-                        _hover ? extras : placeholder(),
+                        if (_hover) ...[const SizedBox(width: 4), extras],
                       ],
                     ),
                   ),

@@ -2762,6 +2762,11 @@ fn pca_common(key: &str) -> Option<String> {
         if key == "pca-stick-state" {
             return Some(pca_stick::state_json());
         }
+        // The home window's gear menu: how many are connected to this PC,
+        // "Disconnect" and "Connections" (asks the connection window).
+        if let Some(cmd) = key.strip_prefix("pca-cm-") {
+            return Some(pca_cm_request(cmd).unwrap_or_default());
+        }
         if let Some(code) = key.strip_prefix("pca-stick-setup:") {
             return Some(pca_stick::setup(code));
         }
@@ -2770,6 +2775,11 @@ fn pca_common(key: &str) -> Option<String> {
         }
         if key == "pca-stick-reset" {
             return Some(pca_stick::reset());
+        }
+        // "Report a problem": where a report is kept until sending is on
+        // (the app's own settings folder; on a stick, the stick's).
+        if key == "pca-reports-dir" {
+            return Some(config::Config::path("reports").to_string_lossy().to_string());
         }
         if let Some(id) = key.strip_prefix("pca-is-paired:") {
             return Some(pca_stick::is_paired(id).to_string());
@@ -2831,6 +2841,33 @@ fn pca_common(key: &str) -> Option<String> {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+/// PC Always: one request to the connection window's process (see
+/// `ui_cm_interface::pca_cm_command`). None when it is not running (nobody
+/// connected).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn pca_cm_request(cmd: &str) -> Option<String> {
+    use crate::ipc::Data;
+    use crate::ui_cm_interface::PCA_CM;
+    let rt = hbb_common::tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()?;
+    rt.block_on(async {
+        let mut c = crate::ipc::connect(1000, "_cm").await.ok()?;
+        c.send(&Data::Config((PCA_CM.to_owned(), Some(cmd.to_owned()))))
+            .await
+            .ok()?;
+        // The connection manager may send its own greeting first (clipboard).
+        loop {
+            match c.next_timeout(1000).await {
+                Ok(Some(Data::Config((name, value)))) if name == PCA_CM => return value,
+                Ok(Some(_)) => continue,
+                _ => return None,
+            }
+        }
+    })
+}
+
 fn pca_ipc_get(name: &str) -> Option<String> {
     // get_config runs its own runtime (#[tokio::main]).
     crate::ipc::get_config(name).ok().flatten()
