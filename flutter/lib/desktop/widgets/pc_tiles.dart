@@ -251,15 +251,20 @@ List<Peer> pcTilePeers() {
   ].take(kPcMaxTiles).toList();
 }
 
-List<String> _favoriteIds() {
+/// The favorite ids right now (build 40: to know whether an add is new).
+List<String> pcFavoriteIdsNow() => _favoriteIds(held: false);
+
+List<String> _favoriteIds({bool held = true}) {
   final m = _meta();
+  // Build 40: a PC being added stays out until its name step is done.
+  final h = held ? pcHeldId() : null;
   return pcFavoriteIds(
     paired: pcPairedIds(),
     removed: m.removed,
     counts: m.counts,
     recent: [for (final p in gFFI.recentPeersModel.peers) p.id],
     own: gFFI.serverModel.serverId.text.replaceAll(' ', ''),
-  );
+  ).where((id) => id != h).toList();
 }
 
 String pcPeerName(Peer p) {
@@ -854,7 +859,6 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
               peers[id]?.online ?? false),
       ];
     }
-    final fg = pcTextOn(PcColors.bg);
     // "Create One-Click Connection" directly under the last tile, as wide as the
     // tiles (on its own when there are none yet).
     // What the button is for: a hover tooltip beside it (no line under it).
@@ -869,16 +873,24 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
           Padding(
             padding: const EdgeInsets.only(left: 2, bottom: 6),
             child: Row(children: [
-              Icon(Icons.star_rounded, size: 13, color: PcColors.accent),
-              const SizedBox(width: 4),
-              // Small, bold, slightly spaced (was "FAVORITES" until build 36).
-              Text(kPcFavoritesHeading,
-                  style: TextStyle(
-                      fontFamily: kPcUiFont,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.3,
-                      color: fg.withOpacity(.72))),
+              Icon(Icons.star_rounded,
+                  size: kPcFavoritesHeadingSize * 1.25,
+                  color: PcColors.accent),
+              const SizedBox(width: 5),
+              // Bold capitals, slightly spaced, bright in the skin's colour
+              // (build 38; was small and dimmed).
+              Flexible(
+                child: Text(kPcFavoritesHeading,
+                    maxLines: 1,
+                    overflow: TextOverflow.fade,
+                    softWrap: false,
+                    style: TextStyle(
+                        fontFamily: kPcUiFont,
+                        fontSize: kPcFavoritesHeadingSize,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: kPcFavoritesHeadingSpacing,
+                        color: pcFavoritesHeadingColour())),
+              ),
             ]),
           ),
           for (var i = 0; i < favs.length; i++) ...[
@@ -934,10 +946,11 @@ class _PcAddFavTileState extends State<_PcAddFavTile> {
             height: 40,
             padding: const EdgeInsets.symmetric(horizontal: 9),
             decoration: BoxDecoration(
-              color: fill,
+              gradient: pcGlass(fill, light: light),
               borderRadius: BorderRadius.circular(9),
               border: Border.all(
                   color: accent.withOpacity(_hover ? .8 : .45), width: 1),
+              boxShadow: pcTileGlow(accent, hover: _hover),
             ),
             child: Row(children: [
               Icon(Icons.add_rounded, size: 16, color: accent),
@@ -959,6 +972,33 @@ class _PcAddFavTileState extends State<_PcAddFavTile> {
     );
   }
 }
+
+/// Build 38: the tiles' subtle glass look: a faint sheen from the top,
+/// over the tile's own fill.
+Gradient pcGlass(Color fill, {required bool light}) {
+  final sheen = light ? Colors.black : Colors.white;
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      Color.alphaBlend(sheen.withOpacity(.07), fill),
+      Color.alphaBlend(sheen.withOpacity(.015), fill),
+      fill,
+    ],
+    stops: const [0, .5, 1],
+  );
+}
+
+/// Build 38: a soft glow in the skin's colour around a tile (hover, or the
+/// selected tile), like the Connect key's halo.
+List<BoxShadow> pcTileGlow(Color accent, {required bool hover, bool selected = false}) =>
+    hover || selected
+        ? [
+            BoxShadow(
+                color: accent.withOpacity(hover ? .42 : .22),
+                blurRadius: hover ? 12 : 9),
+          ]
+        : const [];
 
 /// Text colour that reads on [bg] (dark text on a light skin).
 Color pcTextOn(Color bg) =>
@@ -1001,13 +1041,14 @@ class _PcFavTileState extends State<_PcFavTile> {
       height: kPcFavTileHeight,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: fill,
+        gradient: pcGlass(fill, light: light),
         borderRadius: BorderRadius.circular(9),
         border: Border.all(
             color: selected
                 ? accent.withOpacity(widget.first ? .9 : .6)
                 : Color.lerp(bg, fg, .16)!,
             width: widget.first ? 1.4 : 1),
+        boxShadow: pcTileGlow(accent, hover: _hover, selected: widget.first),
       ),
       child: Opacity(
         opacity: dim,

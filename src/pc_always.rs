@@ -7,6 +7,23 @@ use hbb_common::{bail, ResultType};
 const SERVICE_WAIT_SECS: u64 = 60;
 
 /// A PC Always PIN is exactly 6 digits.
+/// Build 39: whether [pin] is this PC's current PC PIN (checked in the
+/// service, which holds the stored PIN). False when no PIN is set.
+pub fn pin_matches_current(pin: &str) -> bool {
+    use hbb_common::config::{
+        compute_permanent_password_h1, decode_permanent_password_h1_from_storage, Config,
+    };
+    let (storage, salt) = Config::get_local_permanent_password_storage_and_salt();
+    if storage.is_empty() || pin.is_empty() {
+        return false;
+    }
+    if let Some(h1) = decode_permanent_password_h1_from_storage(&storage) {
+        return compute_permanent_password_h1(pin, &salt) == h1;
+    }
+    // Legacy plain storage.
+    storage == pin
+}
+
 pub fn is_valid_pin(pin: &str) -> bool {
     pin.len() == 6 && pin.bytes().all(|b| b.is_ascii_digit())
 }

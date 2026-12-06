@@ -407,11 +407,11 @@ class _ConnectionPageState extends State<ConnectionPage>
           proc: () => pcIsOwnCode(_idController.id)
               ? pcShowNotice(kPcOwnCodeMessage)
               : connect(context, _idController.id,
-              loginMethod: 'request-approval',
-              isFileTransfer: isFileTransfer,
-              isViewCamera: isViewCamera,
-              isTerminal: isTerminal,
-              isTcpTunneling: isTcpTunneling),
+                  loginMethod: 'request-approval',
+                  isFileTransfer: isFileTransfer,
+                  isViewCamera: isViewCamera,
+                  isTerminal: isTerminal,
+                  isTcpTunneling: isTcpTunneling),
           padding: EdgeInsets.symmetric(horizontal: kDesktopMenuPadding.left),
           dismissOnClicked: true,
         );
@@ -446,8 +446,7 @@ class _ConnectionPageState extends State<ConnectionPage>
             getConnectionPageTitle(context, false).marginOnly(bottom: 15),
             Row(
               children: [
-                Expanded(
-                    child: _buildIdAutocomplete(context)),
+                Expanded(child: _buildIdAutocomplete(context)),
               ],
             ),
             Padding(
@@ -476,298 +475,289 @@ class _ConnectionPageState extends State<ConnectionPage>
 
   Widget _buildIdAutocomplete(BuildContext context) {
     return RawAutocomplete<Peer>(
-                  optionsBuilder: (TextEditingValue textEditingValue) {
-                    // PC Always: no suggestion dropdown under the code field; recent
-                    // PCs are in the gear panel's "Recent & saved PCs".
-                    if (widget.belowConnect != null) {
-                      _autocompleteOpts = const Iterable<Peer>.empty();
-                    } else if (textEditingValue.text == '') {
-                      _autocompleteOpts = const Iterable<Peer>.empty();
-                    } else if (_allPeersLoader.peers.isEmpty &&
-                        !_allPeersLoader.isPeersLoaded) {
-                      Peer emptyPeer = Peer(
-                        id: '',
-                        username: '',
-                        hostname: '',
-                        alias: '',
-                        platform: '',
-                        tags: [],
-                        hash: '',
-                        password: '',
-                        forceAlwaysRelay: false,
-                        rdpPort: '',
-                        rdpUsername: '',
-                        loginName: '',
-                        device_group_name: '',
-                        note: '',
-                      );
-                      _autocompleteOpts = [emptyPeer];
-                    } else {
-                      String textWithoutSpaces =
-                          textEditingValue.text.replaceAll(" ", "");
-                      if (int.tryParse(textWithoutSpaces) != null) {
-                        textEditingValue = TextEditingValue(
-                          text: textWithoutSpaces,
-                          selection: textEditingValue.selection,
-                        );
-                      }
-                      String textToFind = textEditingValue.text.toLowerCase();
-                      _autocompleteOpts = _allPeersLoader.peers
-                          .where((peer) =>
-                              peer.id.toLowerCase().contains(textToFind) ||
-                              peer.username
-                                  .toLowerCase()
-                                  .contains(textToFind) ||
-                              peer.hostname
-                                  .toLowerCase()
-                                  .contains(textToFind) ||
-                              peer.alias.toLowerCase().contains(textToFind))
-                          .toList();
-                      _allPeersLoader.queryOnlines(_autocompleteOpts);
-                    }
-                    return _autocompleteOpts;
-                  },
-                  focusNode: _idFocusNode,
-                  textEditingController: _idEditingController,
-                  fieldViewBuilder: (
-                    BuildContext context,
-                    TextEditingController fieldTextEditingController,
-                    FocusNode fieldFocusNode,
-                    VoidCallback onFieldSubmitted,
-                  ) {
-                    updateTextAndPreserveSelection(
-                        fieldTextEditingController, _idController.text);
-                    final pc = widget.belowConnect != null;
-                    // Only the original layout's field reads _idInputFocused (its
-                    // hint). An Obx that reads no observable throws, so the PC Always
-                    // field is built without one.
-                    Widget buildField({bool hideCaret = false}) => TextField(
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          keyboardType: TextInputType.visiblePassword,
-                          focusNode: fieldFocusNode,
-                          autofocus: pc,
-                          textAlign: pc ? TextAlign.center : TextAlign.start,
-                          style: pc
-                              ? TextStyle(
-                                  fontFamily: kPcCodeFont,
-                                  fontSize: 30,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing:
-                                      30 * .14,
-                                  color: PcColors.strong,
-                                )
-                              : const TextStyle(
-                                  fontFamily: 'WorkSans',
-                                  fontSize: 22,
-                                  height: 1.4,
-                                ),
-                          maxLines: 1,
-                          cursorColor: pc
-                              ? (hideCaret ? Colors.transparent : PcColors.accent)
-                              : Theme.of(context).textTheme.titleLarge?.color,
-                          decoration: pc
-                              ? InputDecoration(
-                                  filled: false,
-                                  counterText: '',
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  // "Enter PC code" is drawn by _buildPcCodeField.
-                                  // Room for a 10-digit code within the 360px
-                                  // column; little below, so the digits and
-                                  // "Enter PC code" sit just above the line.
-                                  contentPadding: const EdgeInsets.fromLTRB(
-                                      34, 12, 34, kPcFieldBottomPad))
-                              : InputDecoration(
-                                  filled: false,
-                                  counterText: '',
-                                  hintText: _idInputFocused.value
-                                      ? null
-                                      : translate('Enter Remote ID'),
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 15, vertical: 13)),
-                          controller: fieldTextEditingController,
-                          inputFormatters: [
-                            if (pc) const _PcPastedCode(),
-                            IDTextInputFormatter()
-                          ],
-                          onChanged: (v) {
-                            _idController.id = v;
-                          },
-                          onSubmitted: (_) {
-                            onConnect();
-                          },
-                        ).workaroundFreezeLinuxMint();
-                    return pc
-                        ? ValueListenableBuilder<TextEditingValue>(
-                            valueListenable: fieldTextEditingController,
-                            builder: (context, value, _) =>
-                                buildField(hideCaret: value.text.isEmpty))
-                        : Obx(buildField);
-                  },
-                  onSelected: (option) {
-                    setState(() {
-                      _idController.id = option.id;
-                      FocusScope.of(context).unfocus();
-                    });
-                  },
-                  optionsViewBuilder: (BuildContext context,
-                      AutocompleteOnSelected<Peer> onSelected,
-                      Iterable<Peer> options) {
-                    options = _autocompleteOpts;
-                    double maxHeight = options.length * 50;
-                    if (options.length == 1) {
-                      maxHeight = 52;
-                    } else if (options.length == 3) {
-                      maxHeight = 146;
-                    } else if (options.length == 4) {
-                      maxHeight = 193;
-                    }
-                    maxHeight = maxHeight.clamp(0, 200);
+      optionsBuilder: (TextEditingValue textEditingValue) {
+        // PC Always: no suggestion dropdown under the code field; recent
+        // PCs are in the gear panel's "Recent & saved PCs".
+        if (widget.belowConnect != null) {
+          _autocompleteOpts = const Iterable<Peer>.empty();
+        } else if (textEditingValue.text == '') {
+          _autocompleteOpts = const Iterable<Peer>.empty();
+        } else if (_allPeersLoader.peers.isEmpty &&
+            !_allPeersLoader.isPeersLoaded) {
+          Peer emptyPeer = Peer(
+            id: '',
+            username: '',
+            hostname: '',
+            alias: '',
+            platform: '',
+            tags: [],
+            hash: '',
+            password: '',
+            forceAlwaysRelay: false,
+            rdpPort: '',
+            rdpUsername: '',
+            loginName: '',
+            device_group_name: '',
+            note: '',
+          );
+          _autocompleteOpts = [emptyPeer];
+        } else {
+          String textWithoutSpaces = textEditingValue.text.replaceAll(" ", "");
+          if (int.tryParse(textWithoutSpaces) != null) {
+            textEditingValue = TextEditingValue(
+              text: textWithoutSpaces,
+              selection: textEditingValue.selection,
+            );
+          }
+          String textToFind = textEditingValue.text.toLowerCase();
+          _autocompleteOpts = _allPeersLoader.peers
+              .where((peer) =>
+                  peer.id.toLowerCase().contains(textToFind) ||
+                  peer.username.toLowerCase().contains(textToFind) ||
+                  peer.hostname.toLowerCase().contains(textToFind) ||
+                  peer.alias.toLowerCase().contains(textToFind))
+              .toList();
+          _allPeersLoader.queryOnlines(_autocompleteOpts);
+        }
+        return _autocompleteOpts;
+      },
+      focusNode: _idFocusNode,
+      textEditingController: _idEditingController,
+      fieldViewBuilder: (
+        BuildContext context,
+        TextEditingController fieldTextEditingController,
+        FocusNode fieldFocusNode,
+        VoidCallback onFieldSubmitted,
+      ) {
+        updateTextAndPreserveSelection(
+            fieldTextEditingController, _idController.text);
+        final pc = widget.belowConnect != null;
+        // Only the original layout's field reads _idInputFocused (its
+        // hint). An Obx that reads no observable throws, so the PC Always
+        // field is built without one.
+        Widget buildField({bool hideCaret = false}) => TextField(
+              autocorrect: false,
+              enableSuggestions: false,
+              keyboardType: TextInputType.visiblePassword,
+              focusNode: fieldFocusNode,
+              autofocus: pc,
+              textAlign: pc ? TextAlign.center : TextAlign.start,
+              style: pc
+                  ? TextStyle(
+                      fontFamily: kPcCodeFont,
+                      fontSize: 30 * kPcFieldScale,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 30 * kPcFieldScale * .14,
+                      color: PcColors.strong,
+                      // Build 38: a faint lift in the skin's colour.
+                      shadows: [
+                        Shadow(
+                            color: PcColors.accent.withOpacity(.35),
+                            blurRadius: 10),
+                      ],
+                    )
+                  : const TextStyle(
+                      fontFamily: 'WorkSans',
+                      fontSize: 22,
+                      height: 1.4,
+                    ),
+              maxLines: 1,
+              cursorColor: pc
+                  ? (hideCaret ? Colors.transparent : PcColors.accent)
+                  : Theme.of(context).textTheme.titleLarge?.color,
+              decoration: pc
+                  ? InputDecoration(
+                      filled: false,
+                      counterText: '',
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      // "Enter PC code" is drawn by _buildPcCodeField.
+                      // Room for a 10-digit code within the 364px
+                      // column; little below, so the digits and
+                      // "Enter PC code" sit just above the line.
+                      contentPadding: const EdgeInsets.fromLTRB(
+                          34 * kPcFieldScale,
+                          12 * kPcFieldScale,
+                          34 * kPcFieldScale,
+                          kPcFieldBottomPad))
+                  : InputDecoration(
+                      filled: false,
+                      counterText: '',
+                      hintText: _idInputFocused.value
+                          ? null
+                          : translate('Enter Remote ID'),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 15, vertical: 13)),
+              controller: fieldTextEditingController,
+              inputFormatters: [
+                if (pc) const _PcPastedCode(),
+                IDTextInputFormatter()
+              ],
+              onChanged: (v) {
+                _idController.id = v;
+              },
+              onSubmitted: (_) {
+                onConnect();
+              },
+            ).workaroundFreezeLinuxMint();
+        return pc
+            ? ValueListenableBuilder<TextEditingValue>(
+                valueListenable: fieldTextEditingController,
+                builder: (context, value, _) =>
+                    buildField(hideCaret: value.text.isEmpty))
+            : Obx(buildField);
+      },
+      onSelected: (option) {
+        setState(() {
+          _idController.id = option.id;
+          FocusScope.of(context).unfocus();
+        });
+      },
+      optionsViewBuilder: (BuildContext context,
+          AutocompleteOnSelected<Peer> onSelected, Iterable<Peer> options) {
+        options = _autocompleteOpts;
+        double maxHeight = options.length * 50;
+        if (options.length == 1) {
+          maxHeight = 52;
+        } else if (options.length == 3) {
+          maxHeight = 146;
+        } else if (options.length == 4) {
+          maxHeight = 193;
+        }
+        maxHeight = maxHeight.clamp(0, 200);
 
-                    return Align(
-                      alignment: Alignment.topLeft,
-                      child: Container(
-                          decoration: BoxDecoration(
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.3),
-                                blurRadius: 5,
-                                spreadRadius: 1,
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                              borderRadius: BorderRadius.circular(5),
-                              child: Material(
-                                elevation: 4,
-                                child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxHeight: maxHeight,
-                                    maxWidth: 319,
-                                  ),
-                                  child: _allPeersLoader.peers.isEmpty &&
-                                          !_allPeersLoader.isPeersLoaded
-                                      ? Container(
-                                          height: 80,
-                                          child: Center(
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          ))
-                                      : Padding(
-                                          padding:
-                                              const EdgeInsets.only(top: 5),
-                                          child: ListView(
-                                            children: options
-                                                .map((peer) =>
-                                                    AutocompletePeerTile(
-                                                        onSelect: () =>
-                                                            onSelected(peer),
-                                                        peer: peer))
-                                                .toList(),
-                                          ),
-                                        ),
+        return Align(
+          alignment: Alignment.topLeft,
+          child: Container(
+              decoration: BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.3),
+                    blurRadius: 5,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                  borderRadius: BorderRadius.circular(5),
+                  child: Material(
+                    elevation: 4,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: maxHeight,
+                        maxWidth: 319,
+                      ),
+                      child: _allPeersLoader.peers.isEmpty &&
+                              !_allPeersLoader.isPeersLoaded
+                          ? Container(
+                              height: 80,
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
                                 ),
-                              ))),
-                    );
-                  },
-                );
+                              ))
+                          : Padding(
+                              padding: const EdgeInsets.only(top: 5),
+                              child: ListView(
+                                children: options
+                                    .map((peer) => AutocompletePeerTile(
+                                        onSelect: () => onSelected(peer),
+                                        peer: peer))
+                                    .toList(),
+                              ),
+                            ),
+                    ),
+                  ))),
+        );
+      },
+    );
   }
 
   Widget _buildMoreMenuButton(BuildContext context, {double size = 28.0}) {
     return Container(
-                  height: size,
-                  width: size,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Theme.of(context).dividerColor),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Center(
-                    child: StatefulBuilder(
-                      builder: (context, setState) {
-                        var offset = Offset(0, 0);
-                        return Obx(() => InkWell(
-                              child: _menuOpen.value
-                                  ? Transform.rotate(
-                                      angle: pi,
-                                      child: Icon(IconFont.more, size: 14),
-                                    )
-                                  : Icon(IconFont.more, size: 14),
-                              onTapDown: (e) {
-                                offset = e.globalPosition;
-                              },
-                              onTap: () async {
-                                _menuOpen.value = true;
-                                final x = offset.dx;
-                                final y = offset.dy;
-                                await mod_menu
-                                    .showMenu(
-                                  context: context,
-                                  position: RelativeRect.fromLTRB(x, y, x, y),
-                                  items: [
-                                    (
-                                      'Transfer file',
-                                      () => onConnect(isFileTransfer: true)
+      height: size,
+      width: size,
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).dividerColor),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Center(
+        child: StatefulBuilder(
+          builder: (context, setState) {
+            var offset = Offset(0, 0);
+            return Obx(() => InkWell(
+                  child: _menuOpen.value
+                      ? Transform.rotate(
+                          angle: pi,
+                          child: Icon(IconFont.more, size: 14),
+                        )
+                      : Icon(IconFont.more, size: 14),
+                  onTapDown: (e) {
+                    offset = e.globalPosition;
+                  },
+                  onTap: () async {
+                    _menuOpen.value = true;
+                    final x = offset.dx;
+                    final y = offset.dy;
+                    await mod_menu
+                        .showMenu(
+                      context: context,
+                      position: RelativeRect.fromLTRB(x, y, x, y),
+                      items: [
+                        (
+                          'Transfer file',
+                          () => onConnect(isFileTransfer: true)
+                        ),
+                        ('View camera', () => onConnect(isViewCamera: true)),
+                        (
+                          '${translate('Terminal')} (beta)',
+                          () => onConnect(isTerminal: true)
+                        ),
+                        // `connect` routes this through the
+                        // desktop path only; the peer card gates
+                        // it the same way.
+                        if (isDesktop)
+                          (
+                            'TCP tunneling',
+                            () => onConnect(isTcpTunneling: true)
+                          ),
+                      ]
+                          .map<MenuEntryBase<String>>(
+                              (e) => MenuEntryButton<String>(
+                                    childBuilder: (TextStyle? style) => Text(
+                                      translate(e.$1),
+                                      style: style,
                                     ),
-                                    (
-                                      'View camera',
-                                      () => onConnect(isViewCamera: true)
-                                    ),
-                                    (
-                                      '${translate('Terminal')} (beta)',
-                                      () => onConnect(isTerminal: true)
-                                    ),
-                                    // `connect` routes this through the
-                                    // desktop path only; the peer card gates
-                                    // it the same way.
-                                    if (isDesktop)
-                                      (
-                                        'TCP tunneling',
-                                        () => onConnect(isTcpTunneling: true)
-                                      ),
-                                  ]
-                                      .map<MenuEntryBase<String>>(
-                                          (e) => MenuEntryButton<String>(
-                                            childBuilder: (TextStyle? style) =>
-                                                Text(
-                                              translate(e.$1),
-                                              style: style,
-                                            ),
-                                            proc: () => e.$2(),
-                                            padding: EdgeInsets.symmetric(
-                                                horizontal:
-                                                    kDesktopMenuPadding.left),
-                                            dismissOnClicked: true,
-                                          ))
-                                      .followedBy([
-                                        MenuEntryDivider<String>(),
-                                        _requestApprovalMenu(context),
-                                      ])
-                                      .map((e) => e.build(
-                                          context,
-                                          MenuConfig(
-                                              commonColor: CustomPopupMenuTheme
-                                                  .commonColor,
-                                              height:
-                                                  CustomPopupMenuTheme.height,
-                                              dividerHeight:
-                                                  CustomPopupMenuTheme
-                                                      .dividerHeight)))
-                                      .expand((i) => i)
-                                      .toList(),
-                                  elevation: 8,
-                                )
-                                    .then((_) {
-                                  _menuOpen.value = false;
-                                });
-                              },
-                            ));
-                      },
-                    ),
-                  ),
-                );
+                                    proc: () => e.$2(),
+                                    padding: EdgeInsets.symmetric(
+                                        horizontal: kDesktopMenuPadding.left),
+                                    dismissOnClicked: true,
+                                  ))
+                          .followedBy([
+                            MenuEntryDivider<String>(),
+                            _requestApprovalMenu(context),
+                          ])
+                          .map((e) => e.build(
+                              context,
+                              MenuConfig(
+                                  commonColor: CustomPopupMenuTheme.commonColor,
+                                  height: CustomPopupMenuTheme.height,
+                                  dividerHeight:
+                                      CustomPopupMenuTheme.dividerHeight)))
+                          .expand((i) => i)
+                          .toList(),
+                      elevation: 8,
+                    )
+                        .then((_) {
+                      _menuOpen.value = false;
+                    });
+                  },
+                ));
+          },
+        ),
+      ),
+    );
   }
 
   RxBool get _peersView => widget.showPeers ?? _showPeers;
@@ -778,35 +768,52 @@ class _ConnectionPageState extends State<ConnectionPage>
       children: [
         // Field and Connect centred in the window (the home screen has no
         // title bar, so its body is the whole window).
-        Center(
-          child: SizedBox(
-            width: 360,
-            child: Column(
-              key: pcHomeColumnKey,
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Same height as the code line below, so the field and the
-                // Connect button stay exactly centred.
-                const SizedBox(height: 10 + PcOwnCode.height),
-                _buildPcCodeField(context),
-                const SizedBox(height: 8),
-                // The Connect row: Connect centred and "?" at the right end
-                // (below the field's line, so the field and Connect stay
-                // where they were).
-                Stack(alignment: Alignment.center, children: [
-                  PcConnectButton(onPressed: () => onConnect()),
-                  if (widget.onHelp != null)
-                    Positioned(
-                      right: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(child: _buildPcHelpIcon()),
-                    ),
-                ]),
-                const SizedBox(height: 10),
-                const PcOwnCode(),
-              ],
+        // Build 38: the block sits lower, its centre 10% of the window's
+        // height below the middle, filling the empty lower middle.
+        LayoutBuilder(
+          builder: (context, c) => Padding(
+            padding: EdgeInsets.only(
+                top: max(0.0, c.maxHeight * kPcColumnDrop * 2 - 2 * kPcColumnLift)),
+            child: Center(
+              // Scaled down evenly in small windows (see pcHomeBlockScale).
+              child: Transform.scale(
+                scale: pcHomeBlockScale(c.biggest),
+                child: SizedBox(
+                  // Wide enough for the Connect key (wider than the field)
+                  // with the "?" right of it.
+                  width: kPcHomeBlockWidth,
+                  child: Column(
+                    key: pcHomeColumnKey,
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: SizedBox(
+                            width: kPcHomeColumnWidth,
+                            child: _buildPcCodeField(context)),
+                      ),
+                      const SizedBox(height: 8),
+                      // The Connect row: Connect centred and "?" at the right end,
+                      // just past the key.
+                      // Not clipped: the key's glow and shadow fade out past it.
+                      Stack(
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.none,
+                          children: [
+                            PcConnectButton(onPressed: () => onConnect()),
+                            if (widget.onHelp != null)
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                bottom: 0,
+                                child: Center(child: _buildPcHelpIcon()),
+                              ),
+                          ]),
+                      // "Your code" is in the bottom-right corner (build 38).
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -901,8 +908,8 @@ class _ConnectionPageState extends State<ConnectionPage>
             // narrow field. Hovering it says "Remote computer" (below it,
             // past the line); clicks still go through to the field.
             Positioned(
-              left: 30,
-              right: 30,
+              left: 30 * kPcFieldScale + kPcHintNudge,
+              right: 30 * kPcFieldScale - kPcHintNudge,
               bottom: kPcTitleBottom,
               height: kPcTitleRowHeight,
               child: Center(
@@ -914,45 +921,88 @@ class _ConnectionPageState extends State<ConnectionPage>
                   offset: const Offset(0, kPcRemoteTipGap),
                   fontSize: 14,
                   child: IgnorePointer(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    // While focused: a blinking cursor just before it (the
-                    // field's own cursor shows once typing starts).
-                    child: Stack(clipBehavior: Clip.none, children: [
-                      Text('Enter PC code',
-                          style: TextStyle(
-                            fontFamily: kPcCodeFont,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 20 * .02,
-                            color: focused ? PcColors.grey : PcColors.soft,
-                          )),
-                      if (focused)
-                        const Positioned(
-                            left: -9, top: 1, bottom: 1, child: _PcBlinkCaret()),
-                    ]),
-                  ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      // While focused: a blinking cursor just before it (the
+                      // field's own cursor shows once typing starts).
+                      child: Stack(clipBehavior: Clip.none, children: [
+                        // Build 38: in the Connect label's Michroma, in
+                        // capitals, silver-white with a soft glow in the
+                        // skin's colour (the typed digits keep their font).
+                        Text(kPcHintText,
+                            style: pcHintStyle().copyWith(
+                              shadows: [
+                                Shadow(
+                                    color: PcColors.accent.withOpacity(.45),
+                                    blurRadius: 10),
+                              ],
+                            )),
+                        if (focused)
+                          const Positioned(
+                              left: -9,
+                              top: 1,
+                              bottom: 1,
+                              child: _PcBlinkCaret()),
+                      ]),
+                    ),
                   ),
                 ),
               ),
             ),
-          // The link icon, at the left end of the box as in build 34 (same
-          // size and colour), level with "Enter PC code", with its hover
-          // line and a click that puts the cursor in the box. Not under
-          // IgnorePointer, so hover reaches it; the rest of the box keeps
-          // its clicks.
-          Positioned(
-            left: 2,
-            bottom: kPcTitleBottom,
-            height: kPcTitleRowHeight,
-            child: Center(
-                child: PcLinkIcon(
-                    focused: focused,
-                    onTap: () => _idFocusNode.requestFocus())),
-          ),
+          // The link icon (same size and colour), just left of "Enter PC
+          // code" (build 38; it was at the left end of the line), 9 px from
+          // the text, level with it; once digits are typed, just left of
+          // them. Its hover line and click (cursor in the box) are kept. Not
+          // under IgnorePointer, so hover reaches it; the rest of the box
+          // keeps its clicks.
+          LayoutBuilder(builder: (context, box) {
+            // While the blinking cursor shows just before "Enter PC code"
+            // (focused, nothing typed), the gap is kept from the cursor.
+            final caret = focused && value.text.isEmpty ? 9.0 : 0.0;
+            final left = _pcTextLeft(box.maxWidth, value.text) -
+                caret -
+                kPcLinkGap -
+                kPcLinkIconSize;
+            return Stack(children: [
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 120),
+                left: max(0.0, left),
+                bottom: kPcTitleBottom,
+                height: kPcTitleRowHeight,
+                width: kPcLinkIconSize,
+                child: Center(
+                    child: PcLinkIcon(
+                        focused: focused,
+                        onTap: () => _idFocusNode.requestFocus())),
+              ),
+            ]);
+          }),
         ]);
       }),
     );
+  }
+
+  /// Where the centred text in the code box starts, in a box [width] wide:
+  /// "Enter PC code" while [typed] is empty (shrunk to fit, as drawn),
+  /// otherwise the typed digits.
+  double _pcTextLeft(double width, String typed) {
+    final empty = typed.isEmpty;
+    final p = TextPainter(
+        text: TextSpan(
+            text: empty ? kPcHintText : typed,
+            style: empty
+                ? pcHintStyle()
+                : const TextStyle(
+                    fontFamily: kPcCodeFont,
+                    fontSize: 30 * kPcFieldScale,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 30 * kPcFieldScale * .14)),
+        textDirection: TextDirection.ltr,
+        maxLines: 1)
+      ..layout();
+    final room = width - (empty ? 2 * 30 * kPcFieldScale : 2 * 34 * kPcFieldScale);
+    final w = min(p.width, max(0.0, room));
+    return (width - w) / 2 + (empty ? kPcHintNudge : 0);
   }
 
   Widget _buildPcHelpIcon() {
@@ -986,13 +1036,33 @@ class _ConnectionPageState extends State<ConnectionPage>
   }
 }
 
+/// The hint in the empty code box (build 38: capitals, in the Connect
+/// label's font; sized so it and the link icon stay within the key's width).
+const kPcHintText = 'ENTER PC CODE';
+const double kPcHintSize = 17;
+
+/// The hint sits this far right of the box's centre (build 38: 8 px); the
+/// link icon keeps its gap to it.
+const double kPcHintNudge = 8;
+TextStyle pcHintStyle() => TextStyle(
+      fontFamily: kPcConnectFont,
+      fontSize: kPcHintSize,
+      fontWeight: FontWeight.w400,
+      letterSpacing: kPcHintSize * .08,
+      color: Color.lerp(const Color(0xFFD9DEE6), Colors.white, .35),
+    );
+
+/// The link icon beside "Enter PC code": its width and its gap to the text.
+const double kPcLinkIconSize = 21 * kPcFieldScale;
+const double kPcLinkGap = 9;
+
 /// Space under the digits inside the field.
 const double kPcFieldBottomPad = 2;
 
 /// "Enter PC code" and the link icon: their row's height and its distance
 /// from the bottom of the field, so the title sits just above the line,
 /// level with the digits.
-const double kPcTitleRowHeight = 28;
+const double kPcTitleRowHeight = 28 * kPcFieldScale;
 const double kPcTitleBottom = 1;
 
 /// Hover line under "Enter PC code", and how far below the title it starts
@@ -1027,8 +1097,7 @@ class _PcBlinkCaretState extends State<_PcBlinkCaret> {
 
   @override
   Widget build(BuildContext context) => Opacity(
-      opacity: _on ? 1 : 0,
-      child: Container(width: 2, color: PcColors.accent));
+      opacity: _on ? 1 : 0, child: Container(width: 2, color: PcColors.accent));
 }
 
 /// A pasted PC code keeps only its digits when it was copied with dashes,
@@ -1051,6 +1120,7 @@ class _PcPastedCode extends TextInputFormatter {
       return newValue;
     }
     return TextEditingValue(
-        text: digits, selection: TextSelection.collapsed(offset: digits.length));
+        text: digits,
+        selection: TextSelection.collapsed(offset: digits.length));
   }
 }

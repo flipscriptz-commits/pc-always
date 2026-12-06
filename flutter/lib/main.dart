@@ -11,7 +11,7 @@ import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart' show pcOpensOnCodeScreen;
 import 'package:flutter_hbb/desktop/widgets/pc_fullscreen_bar.dart' show pcEnableFullscreenShortcut;
 import 'package:flutter_hbb/desktop/widgets/pc_welcome.dart'
-    show pcFirstLaunchNow, pcForceWelcome;
+    show pcDecideWelcome;
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/install_page.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart';
@@ -163,10 +163,13 @@ void runMainApp(bool startService) async {
   final pcFirstLaunch = bind
       .getLocalFlutterOption(k: windowFramePrefix + WindowType.Main.name)
       .isEmpty;
-  pcFirstLaunchNow = pcFirstLaunch;
-  // Debug builds only: --show-welcome shows the welcome again.
-  pcForceWelcome = !const bool.fromEnvironment('dart.vm.product') &&
-      kBootArgs.contains('--show-welcome');
+  // PC Always: the welcome splash, decided now (before the home window
+  // opens and clears the fresh-install mark). Debug builds only:
+  // --show-welcome forces it.
+  pcDecideWelcome(
+      noSavedWindow: pcFirstLaunch,
+      force: !const bool.fromEnvironment('dart.vm.product') &&
+          kBootArgs.contains('--show-welcome'));
 
   // Set window option.
   WindowOptions windowOptions = getHiddenTitleBarWindowOptions(

@@ -465,7 +465,23 @@ DateTime? _pcCompactUntil;
 void pcMarkFreshInstall() {
   try {
     bind.mainSetLocalOption(key: _kPcFreshInstallKey, value: 'Y');
+    // Build 39: the welcome splash plays on the next start (see
+    // pc_welcome.dart); never set on an upgrade.
+    bind.mainSetLocalOption(key: kPcSplashPendingKey, value: 'Y');
   } catch (_) {}
+}
+
+/// Build 39: set by the EXE installer on a fresh install; cleared when the
+/// welcome splash starts.
+const kPcSplashPendingKey = 'pca-splash-pending';
+
+/// The EXE installer marked a fresh install (not yet opened).
+bool pcFreshInstallMarked() {
+  try {
+    return bind.mainGetLocalOption(key: _kPcFreshInstallKey) == 'Y';
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Open compact: right after a fresh install, or when this PC's settings

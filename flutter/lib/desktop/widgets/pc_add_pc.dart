@@ -1,9 +1,10 @@
 // PC Always: the "+ Add a PC" flow across windows. The home window notes the
 // PC being added (its code and the "Remember" choice) as a local option, then
 // connects. The remote session window reads it: the PC PIN prompt starts with
-// "Remember" as chosen, and once the login succeeds it asks for a name for
-// the PC ("Name this PC"), pre-filled with the PC's Windows name. That name is
-// what the PC's tile shows.
+// "Remember" as chosen, and once the PC PIN is accepted it covers the remote
+// screen and asks for a name for the PC ("Name this PC"), pre-filled with
+// the PC's Windows name (its code if none). That name is what the PC's tile
+// shows; the tile appears only after Save or Skip (build 40).
 
 import 'dart:convert';
 
@@ -12,7 +13,9 @@ import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/utils/pc_auto_resolution.dart' show pcLog;
 
 const _kPendingKey = 'pca-add-pending';
 
@@ -34,26 +37,46 @@ const kPcCreateConnectionHint =
 
 /// Notes that [id] is being added, with "Remember" [remember].
 Future<void> pcSetAddPending(String id, bool remember) async {
-  // Added again on purpose: back in Favorites if it was removed.
-  pcRestoreFavorite(id);
+  // Build 40: a PC not already in Favorites is held back from them until
+  // its name step (Save or Skip); with "Remember" unticked it never pairs,
+  // so it never gets a tile.
+  id = id.replaceAll(' ', '');
+  final hold = remember && !pcFavoriteIdsNow().contains(id);
+  pcLog('add-pc: pending $id (remember $remember, hold $hold)');
   await bind.mainSetLocalOption(
       key: _kPendingKey,
       value: json.encode({
         'id': id,
         'remember': remember,
+        'hold': hold,
         't': DateTime.now().millisecondsSinceEpoch,
       }));
 }
 
-Map<String, dynamic>? _pending(String id) {
+Map<String, dynamic>? _pending(String id, {bool log = false}) {
   try {
-    final m = json.decode(bind.mainGetLocalOption(key: _kPendingKey));
-    if (m is! Map || '${m['id']}' != id.replaceAll(' ', '')) return null;
+    final raw = bind.mainGetLocalOption(key: _kPendingKey);
+    if (raw.isEmpty) {
+      if (log) pcLog('add-pc: name step skipped for $id: nothing pending');
+      return null;
+    }
+    final m = json.decode(raw);
+    if (m is! Map || '${m['id']}' != id.replaceAll(' ', '')) {
+      if (log) {
+        pcLog('add-pc: name step skipped for $id: pending is for '
+            '${m is Map ? m['id'] : '?'}');
+      }
+      return null;
+    }
     final t = DateTime.fromMillisecondsSinceEpoch(
         int.tryParse('${m['t']}') ?? 0);
-    if (DateTime.now().difference(t) > _kPendingMaxAge) return null;
+    if (DateTime.now().difference(t) > _kPendingMaxAge) {
+      if (log) pcLog('add-pc: name step skipped for $id: pending too old');
+      return null;
+    }
     return Map<String, dynamic>.from(m);
-  } catch (_) {
+  } catch (e) {
+    if (log) pcLog('add-pc: name step skipped for $id: $e');
     return null;
   }
 }
@@ -68,27 +91,171 @@ bool pcAddRememberDefault(String id) {
   return p == null ? true : p['remember'] != false;
 }
 
-/// Called in the session window when the login to [id] succeeded. If [id] was
-/// being added (and remembered), asks for its name.
-void pcAfterLogin(String id, String hostname, OverlayDialogManager dm) {
+/// Build 40: the PCs (by code) whose name step shows in this session window,
+/// with the name to pre-fill. [PcNameCover] shows it.
+final pcNameAsk = ValueNotifier<Map<String, String>>({});
+
+/// Build 40: the PCs (by code) being added with "Remember" in this session
+/// window: their session is covered by the dark panel from the moment the
+/// window opens, so the remote desktop can never show before Save or Skip.
+final pcAddCover = ValueNotifier<Set<String>>({});
+
+void _pcUncover(String id) {
+  if (pcAddCover.value.contains(id)) {
+    pcAddCover.value = {...pcAddCover.value}..remove(id);
+  }
+}
+
+/// The PC PIN prompt's "Remember" as finally chosen for [id] (it can be
+/// changed there): an add with it unticked gets no panel and no name step.
+Future<void> pcNoteRemember(String id, bool remember) async {
   final p = _pending(id);
+  if (p == null || p['remember'] == remember) return;
+  pcLog('add-pc: Remember for $id changed to $remember in the PC PIN prompt');
+  p['remember'] = remember;
+  if (!remember) {
+    p['hold'] = false;
+    _pcUncover(id);
+  }
+  await bind.mainSetLocalOption(key: _kPendingKey, value: json.encode(p));
+}
+
+/// Build 40: the PC being added, while its tile is held back from Favorites
+/// (until Save or Skip). Null when none. Only a PC that was not already a
+/// favorite is held.
+String? pcHeldId() {
+  try {
+    final raw = bind.mainGetLocalOption(key: _kPendingKey);
+    if (raw.isEmpty) return null;
+    final m = json.decode(raw);
+    if (m is! Map || m['hold'] != true) return null;
+    final t = DateTime.fromMillisecondsSinceEpoch(
+        int.tryParse('${m['t']}') ?? 0);
+    if (DateTime.now().difference(t) > _kPendingMaxAge) return null;
+    return '${m['id']}';
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Called in the session window when the login to [id] succeeded (the PC PIN
+/// was accepted). If [id] is being added with "Remember", the session window
+/// covers the remote screen and asks for its name (build 40); with
+/// "Remember" unticked there is no tile, so no name step.
+void pcAfterLogin(String id, String hostname, OverlayDialogManager dm) {
+  final p = _pending(id, log: true);
   if (p == null) return;
-  _clearPending();
-  if (p['remember'] == false) return;
-  // After the session's own dialogs have been cleared.
-  Future.delayed(const Duration(milliseconds: 400), () {
-    dm.show((setState, close, context) => _PcDialogHost(_PcNameDialog(
-          hostname: hostname,
-          onDone: (name) async {
-            close();
-            if (name != null && name.trim().isNotEmpty) {
-              await bind.mainSetPeerAlias(id: id, alias: name.trim());
-            }
-            // Refreshes the home window's list and its tiles.
-            await bind.mainLoadRecentPeers();
-          },
-        )));
-  });
+  if (p['remember'] == false) {
+    pcLog('add-pc: login to $id ok, Remember unticked: no name step');
+    _pcUncover(id);
+    _clearPending();
+    return;
+  }
+  if (pcNameAsk.value.containsKey(id)) return;
+  final name = hostname.trim().isNotEmpty ? hostname.trim() : formatID(id);
+  pcLog('add-pc: login to $id ok: name step shown in the session window');
+  pcNameAsk.value = {...pcNameAsk.value, id: name};
+}
+
+/// Save ([name]) or Skip (null): the alias is set, the tile is let into
+/// Favorites, and the home window's list is refreshed.
+Future<void> _pcNameDone(String id, String? name) async {
+  pcLog('add-pc: name step for $id: ${name == null ? 'skipped' : 'saved'}');
+  pcNameAsk.value = {...pcNameAsk.value}..remove(id);
+  _pcUncover(id);
+  if (name != null && name.trim().isNotEmpty) {
+    await bind.mainSetPeerAlias(id: id, alias: name.trim());
+  }
+  await _clearPending();
+  // Back in Favorites if it was removed earlier.
+  pcRestoreFavorite(id);
+  await bind.mainLoadRecentPeers();
+}
+
+/// Build 40: over the session window's body. For a PC being added with
+/// "Remember": a plain dark panel hides the remote screen and takes every
+/// click (nothing reaches the remote PC) from the moment the window opens.
+/// It is plain during the PC PIN step (the PIN prompt shows over it; a wrong
+/// PIN keeps it), and "Name this PC" appears on it once the PIN is accepted.
+/// Save or Skip lifts it; Esc counts as Skip. Closing the session window
+/// (cancel, timeout, close): Skip if the name step was open; otherwise the
+/// add is dropped and nothing is saved.
+class PcNameCover extends StatefulWidget {
+  const PcNameCover({Key? key, required this.peerId, this.onClosed})
+      : super(key: key);
+  final String peerId;
+
+  /// After Save or Skip (e.g. to give the keyboard back to the session).
+  final VoidCallback? onClosed;
+
+  @override
+  State<PcNameCover> createState() => _PcNameCoverState();
+}
+
+class _PcNameCoverState extends State<PcNameCover> {
+  @override
+  void initState() {
+    super.initState();
+    final p = _pending(widget.peerId);
+    if (p != null && p['remember'] != false) {
+      pcLog('add-pc: session window for ${widget.peerId} covered');
+      pcAddCover.value = {...pcAddCover.value, widget.peerId};
+    }
+  }
+
+  @override
+  void dispose() {
+    final id = widget.peerId;
+    _pcUncover(id);
+    if (pcNameAsk.value.containsKey(id)) {
+      _pcNameDone(id, null);
+    } else if (_pending(id) != null) {
+      pcLog('add-pc: session to $id closed before the PC PIN was accepted');
+      _clearPending();
+    }
+    super.dispose();
+  }
+
+  Future<void> _done(String? n) async {
+    await _pcNameDone(widget.peerId, n);
+    widget.onClosed?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([pcNameAsk, pcAddCover]),
+      builder: (context, _) {
+        final name = pcNameAsk.value[widget.peerId];
+        final covered = pcAddCover.value.contains(widget.peerId);
+        // Positioned either way, so the Stack's own size never changes.
+        if (name == null && !covered) {
+          return const Positioned(left: 0, top: 0, child: SizedBox.shrink());
+        }
+        return Positioned.fill(
+          child: CallbackShortcuts(
+            bindings: {
+              if (name != null)
+                const SingleActivator(LogicalKeyboardKey.escape): () =>
+                    _done(null),
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {},
+              child: Container(
+                color: PcColors.bg,
+                alignment: Alignment.center,
+                // Plain during the PC PIN step.
+                child: name == null
+                    ? null
+                    : _PcNameDialog(hostname: name, onDone: _done),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _PcNameDialog extends StatefulWidget {
@@ -132,7 +299,7 @@ class _PcNameDialogState extends State<_PcNameDialog> {
           children: [
             Text(
                 'This PC is saved for $kPcOneClick connect. Give it a name '
-                'you will recognise on its tile.',
+                'you will recognize on its tile.',
                 style: TextStyle(
                     fontFamily: kPcUiFont,
                     fontSize: 13,
@@ -189,3 +356,8 @@ class _PcDialogHost extends CustomAlertDialog {
   @override
   Widget build(BuildContext context) => child;
 }
+
+/// Tests and previews: the "Name this PC" dialog on its own.
+@visibleForTesting
+Widget pcNameDialogForTest(String hostname) =>
+    _PcNameDialog(hostname: hostname, onDone: (_) {});

@@ -21,7 +21,6 @@ class PcSkin {
     required this.accent,
     required this.onAccent,
     this.accent2,
-    this.bgAsset,
     this.titleBar,
   });
 
@@ -40,9 +39,6 @@ class PcSkin {
   /// Second colour of the Connect button's gradient (null: plain accent).
   final Color? accent2;
 
-  /// Background picture (an SVG asset) drawn instead of the network pattern.
-  final String? bgAsset;
-
   /// The title bar (the strip that moves the window). Null: the background,
   /// darker and faintly tinted with the accent.
   final Color? titleBar;
@@ -54,15 +50,14 @@ class PcSkin {
 
   static const _ink = Color(0xFF0B0B0C);
 
-  /// The default: deep navy, light diagonal streaks, a blue gradient Connect.
+  /// Deep navy, a blue gradient Connect (the default until build 38).
   static const electricBlue = PcSkin(
       id: 'electric-blue',
       name: 'Electric Blue',
       bg: Color(0xFF07152E),
       accent: Color(0xFF55ACEE),
       accent2: Color(0xFF4267B2),
-      onAccent: Colors.white,
-      bgAsset: 'assets/pc_electric_bg.svg');
+      onAccent: Colors.white);
   static const yellow = PcSkin(
       id: 'yellow',
       name: 'Black & Yellow',
@@ -75,42 +70,27 @@ class PcSkin {
       bg: Color(0xFF0A0A0A),
       accent: Color(0xFF4DA6FF),
       onAccent: _ink);
-  static const turquoiseCoral = PcSkin(
-      id: 'turquoise-coral',
-      name: 'Turquoise & Coral',
-      bg: Color(0xFF071C21),
-      accent: Color(0xFFFF8C73),
-      onAccent: _ink);
-  static const tealAmber = PcSkin(
-      id: 'teal-amber',
-      name: 'Teal & Amber',
-      bg: Color(0xFF081A17),
-      accent: Color(0xFFFFC23D),
-      onAccent: _ink);
-  static const violetMint = PcSkin(
-      id: 'violet-mint',
-      name: 'Violet & Mint',
-      bg: Color(0xFF140D22),
-      accent: Color(0xFF7CF7C8),
-      onAccent: _ink);
-  static const midnightLime = PcSkin(
-      id: 'midnight-lime',
-      name: 'Midnight Blue & Lime',
-      bg: Color(0xFF0A0F24),
-      accent: Color(0xFFB8F743),
-      onAccent: _ink);
+  /// Build 38: the hexagon background's own purple. The default from
+  /// build 39.
+  static const purple = PcSkin(
+      id: 'purple',
+      name: 'Purple',
+      bg: Color(0xFF0D0717),
+      accent: Color(0xFFA35BFF),
+      onAccent: Colors.white);
 
-  static const all = [
-    electricBlue,
-    yellow,
-    blue,
-    turquoiseCoral,
-    tealAmber,
-    violetMint,
-    midnightLime
-  ];
+  /// Build 39: Midnight Blue & Lime, Violet & Mint, Teal & Amber, Turquoise
+  /// & Coral and Gold removed.
+  static const all = [purple, electricBlue, yellow, blue];
 
-  static PcSkin _current = electricBlue;
+  /// The default, and what a saved skin that no longer exists becomes.
+  static const fallback = purple;
+
+  /// The skin saved as [id]; [fallback] when none or removed.
+  static PcSkin byId(String id) =>
+      all.firstWhere((s) => s.id == id, orElse: () => fallback);
+
+  static PcSkin _current = fallback;
   static PcSkin get current => _current;
 
   /// Bumped on every change, so painters know to repaint.
@@ -119,14 +99,12 @@ class PcSkin {
   static const _key = 'pca-skin';
 
   /// Reads the saved skin. Call once at start-up, before the first frame.
-  /// No choice yet, or a skin that no longer exists: Electric Blue.
+  /// No choice yet, or a skin that no longer exists: Purple.
   static void load() {
     try {
-      final id = bind.mainGetLocalOption(key: _key);
-      _current =
-          all.firstWhere((s) => s.id == id, orElse: () => electricBlue);
+      _current = byId(bind.mainGetLocalOption(key: _key));
     } catch (_) {
-      _current = electricBlue;
+      _current = fallback;
     }
     applyFrame();
   }

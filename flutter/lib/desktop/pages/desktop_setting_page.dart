@@ -1357,10 +1357,11 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                       borderRadius: BorderRadius.circular(16)),
                   child: SizedBox(
                     width: 380,
-                    height: 460,
+                    height: 680,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(16),
                       child: PcPinSetupPage(
+                        change: true,
                         onDone: () {
                           Navigator.of(ctx).pop();
                           showToast('PC PIN changed');

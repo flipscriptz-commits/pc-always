@@ -15,9 +15,12 @@ src/version.rs
 cert.pfx
 *.bak
 *png
-!flutter/assets/pc_key_art.png
 *svg
 *jpg
+!flutter/assets/pc_hex_bg.jpg
+!flutter/assets/pc_splash_logo.svg
+!flutter/assets/pc_cafe_scene.png
+!flutter/assets/pc_connect_key.png
 sciter.dll
 **pdb
 src/bridge_generated.rs

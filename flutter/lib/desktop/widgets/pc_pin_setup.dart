@@ -24,7 +24,20 @@ Future<bool> pcNeedsPin() async {
       installedIsOlder: bind.mainIsInstalledLowerVersion())) {
     return false;
   }
-  return (await bind.mainGetCommon(key: 'permanent-password-set')) == 'false';
+  // Build 39: only a clear "no PIN" from the service counts. A stopped or
+  // silent service ("unknown") is not "no PIN" (it used to be, and opened
+  // this screen ~3 s after the service stopped).
+  return (await pcPinState()) == 'N';
+}
+
+/// The service's answer about the PC PIN: "Y" (set), "N" (none) or
+/// "unknown" (service stopped or not answering).
+Future<String> pcPinState() async {
+  try {
+    return await bind.mainGetCommon(key: 'pca-pin-state');
+  } catch (_) {
+    return 'unknown';
+  }
 }
 
 /// Only the installed app can ask for and save the PIN: the service answers
@@ -64,16 +77,25 @@ Future<bool> pcSavePin(String pin) async {
 }
 
 class PcPinSetupPage extends StatefulWidget {
-  const PcPinSetupPage({Key? key, required this.onDone, required this.onLater})
+  const PcPinSetupPage(
+      {Key? key,
+      required this.onDone,
+      required this.onLater,
+      this.change = false})
       : super(key: key);
   final VoidCallback onDone;
   final VoidCallback onLater;
+
+  /// Build 39: Change PIN (Settings): asks for the current PC PIN first; the
+  /// service refuses a new one without it.
+  final bool change;
 
   @override
   State<PcPinSetupPage> createState() => _PcPinSetupPageState();
 }
 
 class _PcPinSetupPageState extends State<PcPinSetupPage> {
+  final _old = TextEditingController();
   final _pin = TextEditingController();
   final _pin2 = TextEditingController();
   String _error = '';
@@ -82,6 +104,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
 
   @override
   void dispose() {
+    _old.dispose();
     _pin.dispose();
     _pin2.dispose();
     super.dispose();
@@ -89,6 +112,10 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
 
   Future<void> _save() async {
     final pin = _pin.text, pin2 = _pin2.text;
+    if (widget.change && !RegExp(r'^\d{6}$').hasMatch(_old.text)) {
+      setState(() => _error = 'Enter the current 6-digit PC PIN.');
+      return;
+    }
     if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
       setState(() => _error = 'The PC PIN must be exactly 6 digits.');
       return;
@@ -101,15 +128,41 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
       _saving = true;
       _error = '';
     });
+    if (widget.change) {
+      final r = await bind.mainGetCommon(key: 'pca-change-pin:${_old.text}|$pin');
+      if (!mounted) return;
+      if (r == 'Y') {
+        await bind.mainSetOption(
+            key: 'verification-method', value: 'use-permanent-password');
+        await bind.mainSetOption(key: 'approve-mode', value: 'password');
+        widget.onDone();
+        return;
+      }
+      setState(() {
+        _saving = false;
+        _error = switch (r) {
+          'W' => "That's not the current PC PIN.",
+          'L' => 'Too many wrong PC PINs. Try again in a few minutes.',
+          'S' =>
+            "Couldn't change the PC PIN. Check that the PC Always service is running.",
+          _ => "Couldn't change the PC PIN.",
+        };
+      });
+      return;
+    }
     final ok = await pcSavePin(pin);
     if (!mounted) return;
     if (ok) {
       widget.onDone();
     } else {
+      // Build 39: the service refuses a new PIN when one is already set.
+      final set = await pcPinState() == 'Y';
+      if (!mounted) return;
       setState(() {
         _saving = false;
-        _error =
-            "Couldn't save the PC PIN. Check that the PC Always service is running.";
+        _error = set
+            ? 'This PC already has a PC PIN. To change it, use Change PC PIN in Settings.'
+            : "Couldn't save the PC PIN. Check that the PC Always service is running.";
       });
     }
   }
@@ -128,7 +181,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
         TextField(
           controller: c,
           obscureText: !_shown.contains(c),
-          autofocus: !last,
+          autofocus: c == (widget.change ? _old : _pin),
           maxLength: 6,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -185,7 +238,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                       Icon(Icons.lock_outline_rounded,
                           size: 30, color: PcColors.accent),
                       const SizedBox(height: 10),
-                      Text('Choose a PC PIN',
+                      Text(widget.change ? 'Change PC PIN' : 'Choose a PC PIN',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontFamily: kPcUiFont,
@@ -203,7 +256,11 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                               height: 1.45,
                               color: PcColors.soft)),
                       const SizedBox(height: 20),
-                      _field(_pin, 'PC PIN'),
+                      if (widget.change) ...[
+                        _field(_old, 'Current PC PIN'),
+                        const SizedBox(height: 12),
+                      ],
+                      _field(_pin, widget.change ? 'New PC PIN' : 'PC PIN'),
                       const SizedBox(height: 12),
                       _field(_pin2, 'Type it again', last: true),
                       SizedBox(
@@ -234,7 +291,9 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                                 fontSize: 15,
                                 fontWeight: FontWeight.w800),
                           ),
-                          child: Text(_saving ? 'Saving…' : 'Save PC PIN'),
+                          child: Text(_saving
+                              ? 'Saving…'
+                              : (widget.change ? 'Change PC PIN' : 'Save PC PIN')),
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -242,8 +301,8 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                         onPressed: _saving ? null : widget.onLater,
                         style: TextButton.styleFrom(
                             foregroundColor: PcColors.muted),
-                        child: const Text('Not now',
-                            style: TextStyle(
+                        child: Text(widget.change ? 'Cancel' : 'Not now',
+                            style: const TextStyle(
                                 fontFamily: kPcUiFont, fontSize: 12.5)),
                       ),
                     ],

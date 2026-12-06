@@ -12,6 +12,71 @@ import 'package:path/path.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_room.dart' show pcMarkFreshInstall;
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart' show kPcCaptionHeight;
+
+/// Build 40: the installer's pages (options and Updating), centred top to
+/// bottom in the window below the title strip (the options page sat at the
+/// top). When taller than that (More options open in a short window) the
+/// page scrolls instead.
+class PcInstallCentred extends StatelessWidget {
+  const PcInstallCentred({Key? key, this.top = 0, required this.child})
+      : super(key: key);
+
+  /// The title strip's height: the page lies under it (see PcCaptionStrip).
+  final double top;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, c) => SingleChildScrollView(
+          padding: EdgeInsets.only(top: top),
+          child: ConstrainedBox(
+            constraints:
+                BoxConstraints(minHeight: (c.maxHeight - top).clamp(0, c.maxHeight)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [child],
+            ),
+          ),
+        ),
+      );
+}
+
+/// The "Updating PC Always" screen's content (shown over an older install
+/// instead of the options page), laid in [PcInstallCentred].
+class PcInstallUpdatingBody extends StatelessWidget {
+  const PcInstallUpdatingBody({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Updating PC Always',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: 22),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: const LinearProgressIndicator(minHeight: 6),
+            ),
+            const SizedBox(height: 14),
+            Text(
+                'Your code, PC PIN and favorites stay as they are. PC Always '
+                "opens by itself when it's done.",
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium),
+          ],
+        ),
+      ).paddingSymmetric(horizontal: 32),
+    );
+  }
+}
 
 /// The installer's licence link: PC Always is AGPL-3.0 free software.
 const kPcLicenceUrl =
@@ -144,32 +209,10 @@ class _InstallPageBodyState extends State<_InstallPageBody>
   }
 
   Widget _buildUpdating(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Updating PC Always',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.headlineMedium),
-              const SizedBox(height: 22),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: const LinearProgressIndicator(minHeight: 6),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                  'Your code, PIN and favorites are kept. PC Always opens '
-                  'when the update is done.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium),
-            ],
-          ),
-        ).paddingSymmetric(horizontal: 32),
-      ),
+    // Build 40: centred below the 46 px title strip that lies over the page.
+    return const Scaffold(
+      body: PcInstallCentred(
+          top: kPcCaptionHeight, child: PcInstallUpdatingBody()),
     );
   }
 
@@ -216,14 +259,16 @@ class _InstallPageBodyState extends State<_InstallPageBody>
     final double em = 13;
     return Scaffold(
         backgroundColor: null,
-        body: SingleChildScrollView(
+        body: PcInstallCentred(
+          top: kPcCaptionHeight,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Install PC Always',
                   style: Theme.of(context).textTheme.headlineMedium),
-              Text('PC Always will be installed on this PC so you can reach it '
-                      'from anywhere.',
+              Text('Install PC Always here so you can reach this PC from '
+                      'anywhere.',
                       style: Theme.of(context).textTheme.bodyMedium)
                   .marginOnly(top: 8),
               Table(
@@ -235,7 +280,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                 children: [
                   TableRow(
                     children: [
-                      Text('Install to:').marginOnly(right: 10),
+                      Text('Folder:').marginOnly(right: 10),
                       TextField(
                         controller: controller,
                         readOnly: true,
@@ -249,7 +294,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                           onPressed:
                               btnEnabled.value ? selectInstallPath : null,
                           style: buttonStyle,
-                          label: Text('Change path'),
+                          label: Text('Change folder'),
                         ),
                       ),
                     ],
@@ -286,11 +331,11 @@ class _InstallPageBodyState extends State<_InstallPageBody>
               Obx(() => showMore.value
                   ? Column(
                       children: [
-                        Option(startmenu, label: 'Create start menu shortcuts')
+                        Option(startmenu, label: 'Add to the Start menu')
                             .marginOnly(bottom: 7),
-                        Option(desktopicon, label: 'Create desktop icon')
+                        Option(desktopicon, label: 'Add a desktop icon')
                             .marginOnly(bottom: 7),
-                        Option(printer, label: 'Install PC Always Printer')
+                        Option(printer, label: 'Add the PC Always printer')
                             .marginOnly(bottom: 7),
                         Option(launchApp, label: 'Open PC Always when done'),
                       ],
@@ -306,7 +351,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                     child: Tooltip(
                       message: kPcLicenceUrl,
                       child: Text(
-                        'licence (AGPL-3.0)',
+                        'license (AGPL-3.0)',
                         style: const TextStyle(
                             decoration: TextDecoration.underline),
                       ),
@@ -346,7 +391,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                     child: Obx(
                       () => OutlinedButton.icon(
                         icon: Icon(Icons.screen_share_outlined, size: 16),
-                        label: Text(translate('Run without install')),
+                        label: Text("Just run it, don't install"),
                         onPressed: btnEnabled.value
                             ? () => bind.installRunWithoutInstall()
                             : null,

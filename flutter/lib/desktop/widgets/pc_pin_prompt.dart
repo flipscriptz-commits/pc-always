@@ -40,11 +40,11 @@ class PcPinRequest {
 
   String get note {
     if (recovery) {
-      return 'Recovering access: this stick will be paired, and every other '
-          'stick stops working.';
+      return 'This stick will be paired with your home PC. Any other stick '
+          'will stop working.';
     }
     if (notice != 'unpaired') return '';
-    return 'This PC no longer recognises this device. '
+    return "Your home PC doesn't recognize this device any more. "
         'Enter the PC PIN to pair it again.';
   }
 
@@ -56,7 +56,7 @@ class PcPinRequest {
   }
 }
 
-const _pinSubtitle = 'The 6-digit PC PIN chosen on that computer.';
+const _pinSubtitle = 'The 6-digit PC PIN you chose on your home PC.';
 
 /// Asks for the PC PIN. [text] is what Rust sent with the request. "Remember"
 /// starts ticked, or as chosen in "+ Add a PC" for [peerId].
@@ -76,6 +76,8 @@ void pcPinPrompt(SessionID sessionId, OverlayDialogManager dialogManager,
         remember: remember,
         onRemember: (v) => setState(() => remember = v),
         onSubmit: (pin) {
+          // Build 40: "Remember" unticked here: no panel, no name step.
+          if (req.rememberLabel != null) pcNoteRemember(peerId, remember);
           gFFI.login('', '', sessionId, pin,
               req.rememberLabel != null && remember);
           close();

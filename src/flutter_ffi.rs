@@ -2921,6 +2921,22 @@ pub fn main_get_common(key: String) -> String {
         return v;
     } else if key == "permanent-password-set" {
         return ui_interface::is_permanent_password_set().to_string();
+    } else if key == "pca-pin-state" {
+        // PC Always build 39: "Y", "N" or "unknown" (service not answering).
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        return crate::ipc::permanent_password_state().to_owned();
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        return "unknown".to_owned();
+    } else if let Some(v) = key.strip_prefix("pca-change-pin:") {
+        // PC Always build 39: "old|new"; answers Y, W, L, N or S (service
+        // not reachable).
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let (old, new) = v.split_once('|').unwrap_or(("", ""));
+            return crate::ipc::pca_change_pin_via_service(old.to_owned(), new.to_owned());
+        }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        return "N".to_owned();
     } else if key == "local-permanent-password-set" {
         return ui_interface::is_local_permanent_password_set().to_string();
     } else {

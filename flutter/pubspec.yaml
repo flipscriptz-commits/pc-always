@@ -186,6 +186,10 @@ flutter:
         - asset: assets/fonts/Poppins-ExtraBoldItalic.ttf
           weight: 800
           style: italic
+    # The Connect key's label (build 38; SIL Open Font License).
+    - family: Michroma
+      fonts:
+        - asset: assets/fonts/Michroma-Regular.ttf
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter-Regular.ttf

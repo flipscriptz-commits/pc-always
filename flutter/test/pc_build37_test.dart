@@ -79,13 +79,16 @@ void main() {
     await pump(() => n++);
     final key = find.byType(PcConnectButton);
     expect(tester.getSize(key.first).height, greaterThanOrEqualTo(50));
-    final face = find.ancestor(
-        of: find.text('Connect'), matching: find.byType(AnimatedPositioned));
+    // Build 38: the label is painted on the key; the key's face is the one
+    // AnimatedPositioned in the button.
+    final face = find.descendant(
+        of: key.first, matching: find.byType(AnimatedPositioned));
     final up = tester.getTopLeft(face).dy;
-    final g = await tester.startGesture(tester.getCenter(find.text('Connect')));
+    final g = await tester.startGesture(tester.getCenter(face));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.getTopLeft(face).dy, greaterThan(up + 3));
+    // Build 38: the USB key goes down 3 px when pressed.
+    expect(tester.getTopLeft(face).dy, greaterThanOrEqualTo(up + 3));
     await g.up();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -99,7 +102,7 @@ void main() {
     expect(n, 2);
     // Disabled: nothing happens.
     await pump(null);
-    await tester.tap(find.text('Connect'), warnIfMissed: false);
+    await tester.tap(key.first, warnIfMissed: false);
     await tester.pump(const Duration(milliseconds: 200));
     expect(n, 2);
   });
@@ -133,8 +136,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('favourites heading reads "One-Click / Favorites" and fits', () {
-    expect(kPcFavoritesHeading, 'One-Click / Favorites');
+  test('favourites heading reads "MY ONE-CLICK FAVORITES" (build 38)', () {
+    expect(kPcFavoritesHeading, 'MY ONE-CLICK FAVORITES');
   });
 
   testWidgets('favourites heading fits the column at minimum', (tester) async {
@@ -144,12 +147,13 @@ void main() {
             text: kPcFavoritesHeading,
             style: TextStyle(
                 fontFamily: kPcUiFont,
-                fontSize: 10.5,
+                fontSize: kPcFavoritesHeadingSize,
                 fontWeight: FontWeight.w700,
-                letterSpacing: 1.3)),
+                letterSpacing: kPcFavoritesHeadingSpacing)),
         textDirection: TextDirection.ltr)
       ..layout();
-    // Star (13) and gap (4) before it, in the 240 px column.
-    expect(p.width + 17, lessThan(kPcFavoritesWidth - 4));
+    // Star and gap before it, in the 240 px column.
+    expect(p.width + kPcFavoritesHeadingSize * 1.25 + 5,
+        lessThan(kPcFavoritesWidth - 4));
   });
 }

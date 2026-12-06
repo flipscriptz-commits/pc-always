@@ -186,7 +186,7 @@ void pcRecoveryCodePrompt(
 /// A recovery was refused: wrong code or PIN (tries left), or no code set.
 void pcRecoveryFailedPrompt(
     SessionID sessionId, OverlayDialogManager dm, String text) {
-  var msg = 'The recovery code or the PC PIN is wrong.';
+  var msg = "That recovery code or PC PIN didn't match.";
   try {
     final m = json.decode(text);
     if (m['none'] == true) {
@@ -194,8 +194,10 @@ void pcRecoveryFailedPrompt(
           'stick, or use a stick that is still paired.';
     } else {
       final left = int.tryParse('${m['left']}') ?? 0;
-      if (left == 1) msg += ' 1 try left before a lock.';
-      if (left > 1 && left < 5) msg += ' $left tries left before a lock.';
+      if (left == 1) msg += ' 1 try left before it locks for a while.';
+      if (left > 1 && left < 5) {
+        msg += ' $left tries left before it locks for a while.';
+      }
     }
   } catch (_) {}
   dm.dismissAll();
@@ -286,21 +288,21 @@ class _PcHomeSetupState extends State<_PcHomeSetup> {
     }
     switch (e) {
       case 'finish-expired':
-        return 'Finish setup timed out. On the home PC, choose Finish setup '
+        return 'Setup took too long. On the home PC, choose Finish setup '
             'again.';
       case 'cancelled':
-        return 'Windows did not get permission to install. Try again and '
-            'choose Yes.';
+        return 'Windows needs your OK to install. Try again and choose Yes '
+            'when it asks.';
       case 'already-set-up':
         return 'This PC is already set up as a home PC. Use a paired stick, '
             'or "Recover access".';
       case 'install-timeout':
-        return 'Installing took too long. Try again.';
+        return 'Installing is taking longer than expected. Please try again.';
       case 'no-service':
-        return 'PC Always was installed but is not running yet. Restart this '
+        return "PC Always is installed but hasn't started yet. Restart this "
             'PC, then try again.';
       default:
-        return "Setup didn't finish ($e). Try again.";
+        return "Setup didn't finish. Please try again. (Details: $e)";
     }
   }
 
@@ -472,8 +474,9 @@ class _PcRecoverState extends State<_PcRecover> {
   Future<void> _go() async {
     final r = await bind.mainGetCommon(key: 'pca-recover:|${_code.text.trim()}');
     if (!r.startsWith('ok:')) {
-      setState(() => _error = 'That does not look like a recovery code. It '
-          'starts with your home PC\'s code, then 5 groups of 4 letters.');
+      setState(() => _error = "That doesn't look like a recovery code. It "
+          "starts with your home PC's code, followed by 5 groups of 4 "
+          'letters.');
       return;
     }
     final id = r.substring(3);

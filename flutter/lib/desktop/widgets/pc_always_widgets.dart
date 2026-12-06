@@ -10,7 +10,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/consts.dart';
@@ -75,7 +74,10 @@ double _easeInOut(double t) => Curves.easeInOut.transform(t.clamp(0.0, 1.0));
 
 class _TaperPainter extends CustomPainter {
   _TaperPainter(
-      {required this.opacity, required this.glow, this.shimmer, required this.color});
+      {required this.opacity,
+      required this.glow,
+      this.shimmer,
+      required this.color});
 
   final Color color;
   final double opacity;
@@ -103,6 +105,12 @@ class _TaperPainter extends CustomPainter {
           Paint()
             ..color = color.withOpacity(.35 * glow)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+      // Build 38: a wider, subtle glow in the skin's colour while focused.
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = color.withOpacity(.22 * glow)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 13));
     }
     canvas.drawPath(path, Paint()..color = color.withOpacity(opacity));
     final s = shimmer;
@@ -132,13 +140,12 @@ class _TaperPainter extends CustomPainter {
 }
 
 class PcTaperedLine extends StatefulWidget {
-  const PcTaperedLine(
-      {Key? key,
-      this.focused = true,
-      this.shimmer = false,
-      this.height = 3,
-})
-      : super(key: key);
+  const PcTaperedLine({
+    Key? key,
+    this.focused = true,
+    this.shimmer = false,
+    this.height = 3,
+  }) : super(key: key);
 
   /// Focused: full brightness with a soft glow. Otherwise dimmed.
   final bool focused;
@@ -199,8 +206,7 @@ class _PcTaperedLineState extends State<PcTaperedLine>
 // Wi-Fi mark: dot + three arcs tilted 35 deg right, yellow -> white, beaming.
 
 class _WifiMarkPainter extends CustomPainter {
-  _WifiMarkPainter(this.seconds, [this.scale = 1])
-      : skin = PcSkin.generation;
+  _WifiMarkPainter(this.seconds, [this.scale = 1]) : skin = PcSkin.generation;
   final int skin;
 
   /// Seconds into the 3.5 s beaming cycle, or null for the resting state.
@@ -358,7 +364,8 @@ class _PcLettersPainter extends CustomPainter {
     _layout(Paint()..color = fill).paint(canvas, Offset.zero);
     final f = style.fontSize ?? 70;
     canvas.saveLayer(
-        Rect.fromLTWH(-f * .2, -f * .2, size.width + f * .6, size.height + f * .4),
+        Rect.fromLTWH(
+            -f * .2, -f * .2, size.width + f * .6, size.height + f * .4),
         Paint());
     // A 2px stroke is centred on the outline; keeping only the part inside the
     // letters leaves a 1px edge.
@@ -424,7 +431,8 @@ class PcAlwaysLogo extends StatelessWidget {
         textDirection: TextDirection.ltr)
       ..layout();
     final pcAdvance = tp.width;
-    final baseline = tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    final baseline =
+        tp.computeDistanceToActualBaseline(TextBaseline.alphabetic);
     final italicPad = 70 * k * .06; // room for the italic overhang
     final mark = .8 * k; // Wi-Fi mark 20% smaller than the original
     return Stack(
@@ -440,7 +448,8 @@ class PcAlwaysLogo extends StatelessWidget {
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Text('PC', style: pcStyle.copyWith(color: Colors.transparent)),
+                  Text('PC',
+                      style: pcStyle.copyWith(color: Colors.transparent)),
                   Positioned.fill(
                       child: CustomPaint(
                           painter: _PcLettersPainter(pcStyle, bright: bright))),
@@ -484,8 +493,7 @@ class PcSlogan extends StatelessWidget {
       TextSpan(children: [
         TextSpan(text: 'One click.', style: TextStyle(color: PcColors.accent)),
         TextSpan(text: ' '),
-        TextSpan(
-            text: 'You’re home.', style: TextStyle(color: Colors.white)),
+        TextSpan(text: 'You’re home.', style: TextStyle(color: Colors.white)),
       ]),
       style: TextStyle(
         fontFamily: kPcBrandFont,
@@ -498,103 +506,139 @@ class PcSlogan extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Connect button with a Wi-Fi icon whose arcs ripple on hover.
+// Connect button: the USB key (build 38).
 
-class _SignalIconPainter extends CustomPainter {
-  _SignalIconPainter(this.t) : skin = PcSkin.generation;
-  final int skin;
+/// The Connect button (build 38): the black USB key (assets/pc_connect_key.png,
+/// cut out of the supplied photo with a clean edge and turned level: ring on
+/// the left, gold contacts on the right), with "CONNECT" engraved on its
+/// body in muted silver-white Michroma, leaning slightly, from clear of the
+/// ring hole to the contacts. A narrow halo in the skin's colour hugs the
+/// key's outline (never above it); there is no drop shadow.
+/// A glossy, fresh-paint finish is drawn over the body (not over the label
+/// or the contacts): a soft highlight along the top, a thin bright edge
+/// along the upper outline and a reflection from lighter at the top to deep
+/// black at the bottom.
+/// Pressing (click, Enter or Space while focused) moves it down and dims
+/// the halo; hover brightens the highlight and the halo; keyboard focus
+/// draws a ring; with no [onPressed] it is greyed out and does nothing.
+/// The Connect button's label (the app is English only), in capitals.
+const kPcConnectLabel = 'CONNECT';
 
-  /// 0..1 through the 1.4 s hover ripple, or null when not hovered.
-  final double? t;
-
-  // Drawn in the mock-up's 24-unit icon space, cropped to x 2.8..21.2, y 5.8..20.2.
-  static const _c = Offset(12, 18.36);
-
-  double _arcIn(double local) {
-    if (local < .35) return local / .35;
-    if (local < .80) return 1;
-    return 1 - (local - .80) / .20;
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 18.4, size.height / 14.4);
-    canvas.translate(-2.8, -5.8);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round;
-    const arcs = [
-      [6.2, 0.0], // inner arc radius, ripple delay (s)
-      [11.0, .18],
-    ];
-    for (final a in arcs) {
-      final r = a[0];
-      var opacity = 1.0, scale = 1.0;
-      final v = t;
-      if (v != null) {
-        final local = (((v * 1.4 - a[1]) % 1.4) + 1.4) % 1.4 / 1.4;
-        final k = _arcIn(local);
-        opacity = .15 + .85 * k;
-        scale = local < .35 ? .7 + .3 * (local / .35) : (local > .8 ? 1 + .04 * ((local - .8) / .2) : 1);
-      }
-      paint.color = PcColors.ink.withOpacity(opacity);
-      final rect = Rect.fromCircle(center: _c, radius: r * scale);
-      canvas.drawArc(rect, -3 * math.pi / 4, math.pi / 2, false, paint);
-    }
-    canvas.drawCircle(const Offset(12, 18), 1.7, Paint()..color = PcColors.ink);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_SignalIconPainter old) => old.t != t || old.skin != skin;
-}
-
-/// The Connect button, drawn as a keyboard key: a raised face in the skin's
-/// accent (its gradient on gradient skins) with a light top edge, over a
-/// darker key edge along the bottom. Pressing (click, Enter or Space while
-/// focused) moves the face down and the edge shrinks. Hover brightens the
-/// face and adds a soft glow; keyboard focus draws a ring; with no
-/// [onPressed] it is greyed out and does nothing.
-/// The Connect button's label (the app is English only).
-const kPcConnectLabel = 'Connect';
+/// The Connect label's font: Michroma (picked in build 38), a wide, sleek
+/// sans; only its regular weight exists, so it is not made bolder.
+const kPcConnectFont = 'Michroma';
 
 class PcConnectButton extends StatefulWidget {
   const PcConnectButton(
-      {Key? key, required this.onPressed, this.compact = false})
+      {Key? key,
+      required this.onPressed,
+      this.compact = false,
+      this.labelFont = kPcConnectFont})
       : super(key: key);
   final VoidCallback? onPressed;
   final bool compact;
+
+  /// The label's font family (see [kPcConnectFont]).
+  final String labelFont;
+
+  /// The key picture.
+  static const asset = 'assets/pc_connect_key.png';
+
+  /// Picture size in pixels; the key is drawn at this shape, never
+  /// stretched.
+  static const pictureSize = Size(1399, 454);
+
+  /// In the picture: where the plug starts, and the band between the ring
+  /// hole (it ends at x 187) and the gold contacts (from x 1169), over the
+  /// shaft (y 96 to 346). The label is centred in it, with equal gaps at
+  /// both ends.
+  static const plugLeft = 1135.0;
+  static const labelBand = Rect.fromLTRB(187, 96, 1169, 346);
+
+  /// The label's width as a share of the band.
+  static const labelShare = .74;
+
+  static Future<ui.Image?>? _image;
+  static Future<ui.Image?> loadImage() => _image ??= () async {
+        try {
+          final data = await rootBundle.load(asset);
+          final codec =
+              await ui.instantiateImageCodec(data.buffer.asUint8List());
+          return (await codec.getNextFrame()).image;
+        } catch (e) {
+          debugPrint('PC Always Connect key: $e');
+          return null;
+        }
+      }();
 
   @override
   State<PcConnectButton> createState() => _PcConnectButtonState();
 }
 
 class _PcConnectButtonState extends State<PcConnectButton>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WindowListener {
   bool _hover = false;
   bool _focus = false;
   bool _down = false;
-  late final AnimationController _ripple = AnimationController(
+  ui.Image? _key;
+
+  /// Build 38: a slow idle pulse (the halo and the label's brightness ease
+  /// in and out), so the key reads as a live button. Paused while hovered
+  /// or pressed; stopped only while the window is minimised (not when
+  /// another window, a screenshot tool for one, has the focus).
+  late final AnimationController _pulse = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1400));
+  late final Animation<double> _pulseCurve =
+      CurvedAnimation(parent: _pulse, curve: Curves.easeInOut);
+  bool _windowActive = true;
+
+  @override
+  void initState() {
+    super.initState();
+    PcConnectButton.loadImage().then((i) {
+      if (mounted && i != null) setState(() => _key = i);
+    });
+    windowManager.addListener(this);
+    _syncPulse();
+  }
 
   @override
   void dispose() {
-    _ripple.dispose();
+    windowManager.removeListener(this);
+    _pulse.dispose();
     super.dispose();
+  }
+
+  /// Runs the pulse only at rest, in the active window.
+  void _syncPulse() {
+    final run = _enabled && _windowActive && !_hover && !_down;
+    if (run && !_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    } else if (!run && _pulse.isAnimating) {
+      _pulse.stop();
+      _pulse.value = 0;
+    }
+  }
+
+  void _setWindowActive(bool a) {
+    _windowActive = a;
+    _syncPulse();
+  }
+
+  @override
+  void onWindowMinimize() => _setWindowActive(false);
+  @override
+  void onWindowRestore() => _setWindowActive(true);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _syncPulse();
   }
 
   bool get _enabled => widget.onPressed != null;
 
-  void _setHover(bool h) {
-    setState(() => _hover = h);
-    if (h && _enabled && !_reduceMotion(context)) {
-      _ripple.repeat();
-    } else {
-      _ripple.stop();
-    }
-  }
+  void _setHover(bool h) => setState(() => _hover = h);
 
   void _press(bool d) {
     if (_enabled && _down != d) setState(() => _down = d);
@@ -610,127 +654,159 @@ class _PcConnectButtonState extends State<PcConnectButton>
     widget.onPressed!();
   }
 
-  /// Fixed, compact width; the button sits centred under the code field.
-  static const _width = 130.0;
+  /// How far the key goes down when pressed.
+  static const _travel = 3.0;
 
-  /// The key edge under the face: its height at rest and while pressed.
-  static const _edge = 5.0;
-  static const _edgeDown = 1.0;
+  /// Room for the halo around the key (left, right and below).
+  static const _halo = 10.0;
+
+  /// Room for the idle pulse's wider glow.
+  static const _idleGlow = 18.0;
 
   @override
   Widget build(BuildContext context) {
-    final height = widget.compact ? 44.0 : 50.0;
-    final r = widget.compact ? 12.0 : 14.0;
-    final radius = BorderRadius.circular(r);
-    final accent = PcColors.accent;
-    final a2 = PcSkin.current.accent2;
+    // Build 38: a little wider than the code field, at the picture's shape.
+    final faceH = widget.compact
+        ? 48.0
+        : kPcConnectKeyWidth *
+            PcConnectButton.pictureSize.height /
+            PcConnectButton.pictureSize.width;
+    const pic = PcConnectButton.pictureSize;
+    final k = faceH / pic.height;
+    final faceW = pic.width * k;
     final on = _enabled;
-    // Face colours: the skin's accent (into accent2 on gradient skins),
-    // a touch lighter on hover; grey when disabled.
-    Color face1, face2;
-    if (!on) {
-      face1 = PcColors.grey.withOpacity(.55);
-      face2 = PcColors.grey.withOpacity(.45);
-    } else {
-      final top = Color.lerp(accent, Colors.white, _hover ? .22 : .12)!;
-      final bottom = a2 ?? accent;
-      face1 = top;
-      face2 = _hover ? Color.lerp(bottom, Colors.white, .08)! : bottom;
-    }
-    final edgeColour = on
-        ? Color.lerp(a2 ?? accent, Colors.black, .45)!
-        : Color.lerp(PcColors.grey, Colors.black, .5)!.withOpacity(.6);
-    final edge = _down ? _edgeDown : _edge;
-    final label = on ? PcColors.ink : PcColors.ink.withOpacity(.55);
+    final glow = PcSkin.current.accent2 ?? PcColors.accent;
+    final img = _key;
 
-    final key = SizedBox(
-      width: _width,
-      height: height,
-      child: Stack(children: [
-        // The key edge (the key's body), whole height; the face covers
-        // all but its bottom [edge] pixels.
-        Positioned.fill(
-          child: DecoratedBox(
+    // The key's silhouette in one colour (shadow, glow).
+    Widget silhouette(Color colour) => img == null
+        ? DecoratedBox(
             decoration: BoxDecoration(
-              borderRadius: radius,
-              color: edgeColour,
-              boxShadow: [
-                // Soft shadow under the key; a glow on hover.
-                BoxShadow(
-                    color: Colors.black.withOpacity(_down ? .25 : .4),
-                    blurRadius: _down ? 4 : 10,
-                    offset: Offset(0, _down ? 1 : 4)),
-                if (on && _hover)
-                  BoxShadow(
-                      color: (a2 ?? accent).withOpacity(.45),
-                      blurRadius: 22,
-                      offset: const Offset(0, 4)),
-              ],
+                color: colour, borderRadius: BorderRadius.circular(faceH * .3)))
+        : RawImage(
+            image: img,
+            width: faceW,
+            height: faceH,
+            fit: BoxFit.fill,
+            color: colour,
+            colorBlendMode: BlendMode.srcIn,
+            filterQuality: FilterQuality.medium);
+
+    final label = Positioned.fill(
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: on && (_hover || _focus) ? 1.0 : 0.0),
+          duration: const Duration(milliseconds: 150),
+          builder: (context, lit, _) => AnimatedBuilder(
+            animation: _pulseCurve,
+            builder: (context, _) => CustomPaint(
+              painter: _PcConnectLabelPainter(
+                k: k,
+                font: widget.labelFont,
+                lit: lit,
+                pulse: _pulseCurve.value,
+                accent: PcColors.accent,
+                enabled: on,
+              ),
             ),
           ),
         ),
-        AnimatedPositioned(
-          duration: const Duration(milliseconds: 70),
-          curve: Curves.easeOut,
-          left: 0,
-          right: 0,
-          top: _edge - edge,
-          height: height - _edge,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [face1, face2]),
-              // The highlight: a thin light line along the top of the face.
-              border: Border(
-                  top: BorderSide(
-                      color: Colors.white.withOpacity(on ? .45 : .2),
-                      width: 1)),
-            ),
-            child: Center(
-              child: DefaultTextStyle(
-                style: TextStyle(
-                    fontFamily: kPcUiFont,
-                    fontSize: widget.compact ? 15 : 17,
-                    fontWeight: FontWeight.w800,
-                    color: label),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Opacity(
-                          opacity: on ? 1 : .55,
-                          child: AnimatedBuilder(
-                            animation: _ripple,
-                            builder: (context, _) => CustomPaint(
-                              size: const Size(22, 17.5),
-                              painter: _SignalIconPainter(
-                                  _hover && on ? _ripple.value : null),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(kPcConnectLabel),
-                      ],
-                    ),
+      ),
+    );
+
+    final key = SizedBox(
+      width: faceW,
+      height: faceH + _travel,
+      child: Stack(clipBehavior: Clip.none, children: [
+        // A narrow halo in the skin's colour hugging the key's outline,
+        // fading out within a few pixels; stronger on hover. Cut off at the
+        // key's top edge, so it never reaches the code box above. The blur
+        // fades to nothing past the edges ("decal"): no box, no smear.
+        Positioned(
+          left: -_halo,
+          right: -_halo,
+          top: _down ? _travel : 0,
+          height: faceH + _halo,
+          child: IgnorePointer(
+            child: ClipRect(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(_halo, 0, _halo, _halo),
+                child: AnimatedBuilder(
+                  animation: _pulseCurve,
+                  builder: (context, _) => ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(
+                        sigmaX: 2.5, sigmaY: 2.5, tileMode: TileMode.decal),
+                    // At rest the idle pulse: 10% to 50%.
+                    child: silhouette(glow.withOpacity(on
+                        ? (_hover
+                            ? .85
+                            : (_down ? .35 : .10 + .40 * _pulseCurve.value))
+                        : .15)),
                   ),
                 ),
               ),
             ),
           ),
         ),
+        // The idle pulse's wider glow in the skin's colour, shaped to the
+        // key, fading out over about 12 px (left, right and below only, so
+        // never towards the code box); at rest only.
+        if (on && !_hover && !_down)
+          Positioned(
+            left: -_idleGlow,
+            right: -_idleGlow,
+            top: 0,
+            height: faceH + _idleGlow,
+            child: IgnorePointer(
+              child: ClipRect(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      _idleGlow, 0, _idleGlow, _idleGlow),
+                  child: AnimatedBuilder(
+                    animation: _pulseCurve,
+                    builder: (context, _) => ImageFiltered(
+                      imageFilter: ui.ImageFilter.blur(
+                          sigmaX: 6, sigmaY: 6, tileMode: TileMode.decal),
+                      child: silhouette(glow.withOpacity(
+                          .10 + .40 * _pulseCurve.value)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        AnimatedPositioned(
+          duration: const Duration(milliseconds: 70),
+          curve: Curves.easeOut,
+          left: 0,
+          top: _down ? _travel : 0,
+          width: faceW,
+          height: faceH,
+          child: Opacity(
+            opacity: on ? 1 : .6,
+            child: Stack(children: [
+              Positioned.fill(
+                child: img == null
+                    ? silhouette(const Color(0xFF111114))
+                    : CustomPaint(
+                        painter: _PcKeyGlossPainter(img, hover: on && _hover)),
+              ),
+              // The label, crisp, over the finish.
+              label,
+            ]),
+          ),
+        ),
         // Keyboard focus: a ring just outside the key.
         if (_focus)
-          Positioned.fill(
+          Positioned(
+            left: -5,
+            right: -5,
+            top: -5 + (_down ? _travel : 0),
+            height: faceH + 10,
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: radius,
+                  borderRadius: BorderRadius.circular(faceH / 2 + 5),
                   border: Border.all(
                       color: PcColors.text.withOpacity(.85), width: 2),
                 ),
@@ -747,13 +823,12 @@ class _PcConnectButtonState extends State<PcConnectButton>
         label: kPcConnectLabel,
         child: FocusableActionDetector(
           enabled: on,
-          mouseCursor:
-              on ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          mouseCursor: on ? SystemMouseCursors.click : SystemMouseCursors.basic,
           onShowHoverHighlight: _setHover,
           onShowFocusHighlight: (f) => setState(() => _focus = f),
           actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) => _activate()),
+            ActivateIntent:
+                CallbackAction<ActivateIntent>(onInvoke: (_) => _activate()),
           },
           // The face goes down as soon as the button is pressed (not after
           // the tap recogniser's wait) and comes up on release.
@@ -773,6 +848,211 @@ class _PcConnectButtonState extends State<PcConnectButton>
       ),
     );
   }
+}
+
+/// The Connect key's label, drawn as text at the screen's own resolution
+/// (never a picture, never scaled up): "CONNECT" engraved in muted
+/// silver-white, centred between the ring hole and the gold contacts with
+/// equal gaps. Engraved: a dark copy a hair up-left and a faint light copy
+/// a hair down-right under the letters; no blur on the letters. [lit] (0 to
+/// 1, hover or focus) turns them the skin's accent with a tight glow.
+class _PcConnectLabelPainter extends CustomPainter {
+  _PcConnectLabelPainter(
+      {required this.k,
+      required this.font,
+      required this.lit,
+      this.pulse = 0,
+      required this.accent,
+      required this.enabled});
+
+  /// The idle pulse, 0 to 1: the letters a little brighter.
+  final double pulse;
+
+  /// Picture pixels to logical pixels.
+  final double k;
+  final String font;
+  final double lit;
+  final Color accent;
+  final bool enabled;
+
+  /// Michroma spaces E-C and C-T about half as wide as N-N: extra space
+  /// after each letter (in 1/150 of the font size) so every gap between
+  /// letters looks the same (measured at 150 px: 18, 22, 28, 28, 14, 16).
+  static const _evenGaps = <double>[8, 4, -2, -2, 12, 10, 0];
+
+  /// The synthetic italic's lean (its tops move right by this share of the
+  /// font size); the word is moved back by half of it to look centred.
+  static const _lean = .19;
+
+  TextSpan _span(double f, Color colour, {List<Shadow>? glow}) => TextSpan(
+        children: [
+          for (var i = 0; i < kPcConnectLabel.length; i++)
+            TextSpan(
+              text: kPcConnectLabel[i],
+              style: TextStyle(
+                fontFamily: font,
+                fontSize: f,
+                fontWeight: FontWeight.w400,
+                fontStyle: FontStyle.italic,
+                height: 1,
+                letterSpacing:
+                    i < _evenGaps.length && i < kPcConnectLabel.length - 1
+                        ? _evenGaps[i] * f / 150
+                        : 0,
+                color: colour,
+                shadows: glow,
+              ),
+            ),
+        ],
+      );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const band = PcConnectButton.labelBand;
+    final target = band.width * PcConnectButton.labelShare * k;
+    // The font size that makes the word exactly [target] wide.
+    final probe = TextPainter(
+        text: _span(100, Colors.white), textDirection: TextDirection.ltr)
+      ..layout();
+    final f = 100 * target / probe.width;
+    final silver = const Color(0xFFC9CDD4);
+    final lift = Color.lerp(accent, Colors.white, .18)!;
+    final face = Color.lerp(
+            Color.lerp(silver, Colors.white, .6 * pulse)!, lift, lit)!.withOpacity(enabled ? 1 : .55);
+    TextPainter tp(Color c, {List<Shadow>? glow}) => TextPainter(
+        text: _span(f, c, glow: glow), textDirection: TextDirection.ltr)
+      ..layout();
+    final main = tp(face,
+        glow: lit > 0
+            ? [
+                Shadow(
+                    color: accent.withOpacity(.75 * lit), blurRadius: f * .22),
+                Shadow(
+                    color: accent.withOpacity(.45 * lit), blurRadius: f * .08),
+              ]
+            : null);
+    final centre =
+        Offset(band.center.dx * k - f * _lean / 2, band.center.dy * k);
+    final at = centre - Offset(main.width / 2, main.height / 2);
+    // Engraved edges, then the letters.
+    final d = math.max(.5, f * .045);
+    tp(Colors.white.withOpacity((enabled ? .28 : .12) * (1 - .5 * lit)))
+        .paint(canvas, at + Offset(d, d));
+    tp(Colors.black.withOpacity(enabled ? .85 : .5))
+        .paint(canvas, at - Offset(d, d));
+    main.paint(canvas, at);
+  }
+
+  @override
+  bool shouldRepaint(_PcConnectLabelPainter old) =>
+      old.k != k ||
+      old.font != font ||
+      old.lit != lit ||
+      old.pulse != pulse ||
+      old.accent != accent ||
+      old.enabled != enabled;
+}
+
+/// The Connect key with its glossy, fresh-paint finish (see
+/// [PcConnectButton]). The finish stays on the key (drawn "on top" of it
+/// only) and off the plug, so the gold contacts keep their colour.
+class _PcKeyGlossPainter extends CustomPainter {
+  _PcKeyGlossPainter(this.image, {required this.hover});
+  final ui.Image image;
+  final bool hover;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final area = Offset.zero & size;
+    const pic = PcConnectButton.pictureSize;
+    final src = Offset.zero & pic;
+    final k = size.height / pic.height;
+    final body = Rect.fromLTWH(0, 0, PcConnectButton.plugLeft * k, size.height);
+    const q = FilterQuality.medium;
+
+    canvas.saveLayer(area, Paint());
+    canvas.drawImageRect(image, src, area, Paint()..filterQuality = q);
+
+    canvas.save();
+    canvas.clipRect(body);
+    // The reflection: lighter at the top, deep black at the bottom.
+    canvas.drawRect(
+        area,
+        Paint()
+          ..blendMode = BlendMode.srcATop
+          ..shader = ui.Gradient.linear(
+            Offset(0, size.height * .08),
+            Offset(0, size.height * .95),
+            [
+              Colors.white.withOpacity(.27),
+              Colors.white.withOpacity(.08),
+              Colors.transparent,
+              Colors.black.withOpacity(.55),
+            ],
+            [0, .32, .5, 1],
+          ));
+    // The glossy highlight sweeping along the top of the body.
+    final sweep = Rect.fromLTRB(size.width * .03, size.height * .14,
+        body.right - size.width * .02, size.height * .44);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(sweep, Radius.circular(sweep.height / 2)),
+        Paint()
+          ..blendMode = BlendMode.srcATop
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, size.height * .07)
+          ..shader = ui.Gradient.linear(
+            sweep.topLeft,
+            sweep.topRight,
+            [
+              Colors.white.withOpacity(0),
+              Colors.white.withOpacity(hover ? .38 : .29),
+              Colors.white.withOpacity(hover ? .28 : .20),
+              Colors.white.withOpacity(0),
+            ],
+            [0, .25, .7, 1],
+          ));
+    canvas.restore();
+
+    // The bright, thin edge along the upper outline: the key's shape minus
+    // itself moved down a little leaves its top edges.
+    final edge = math.max(1.0, size.height * .03);
+    // Kept soft, so the outline does not look cut out.
+    canvas.saveLayer(
+        area, Paint()..color = Colors.white.withOpacity(hover ? .55 : .42));
+    canvas.drawImageRect(
+        image,
+        src,
+        area,
+        Paint()
+          ..filterQuality = q
+          ..colorFilter =
+              const ColorFilter.mode(Colors.white, BlendMode.srcIn));
+    canvas.drawImageRect(
+        image,
+        src,
+        area.shift(Offset(0, edge)),
+        Paint()
+          ..filterQuality = q
+          ..blendMode = BlendMode.dstOut);
+    // Only the upper half's edges.
+    canvas.drawRect(Rect.fromLTRB(0, size.height * .5, size.width, size.height),
+        Paint()..blendMode = BlendMode.clear);
+    canvas.restore();
+    // Last, over the finish too: a slight feather on the outline (about 1.5 px): the key's own shape,
+    // blurred, as a mask; no hard cut-out edge and no light fringe.
+    canvas.drawImageRect(
+        image,
+        src,
+        area,
+        Paint()
+          ..filterQuality = q
+          ..blendMode = BlendMode.dstIn
+          ..imageFilter = ui.ImageFilter.blur(sigmaX: .8, sigmaY: .8));
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PcKeyGlossPainter old) =>
+      old.image != image || old.hover != hover;
 }
 
 // ---------------------------------------------------------------------------
@@ -806,7 +1086,9 @@ class _PcHoverIconState extends State<PcHoverIcon> {
       onExit: (_) => setState(() => _hover = false),
       child: Icon(widget.icon,
           size: widget.size,
-          color: _hover || widget.active ? PcColors.accent : widget.color ?? PcColors.grey),
+          color: _hover || widget.active
+              ? PcColors.accent
+              : widget.color ?? PcColors.grey),
     );
   }
 }
@@ -867,6 +1149,7 @@ class PcGearButton extends StatefulWidget {
   final bool open;
   final VoidCallback onSettings;
   final VoidCallback onRecent;
+
   /// Null on the USB stick copy: it cannot be shared (no service).
   final VoidCallback? onShare;
   final VoidCallback? onHelp;
@@ -883,8 +1166,7 @@ class _PcGearButtonState extends State<PcGearButton> {
 
   Future<void> _showMenu(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox;
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox;
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final rect = Rect.fromPoints(
       box.localToGlobal(Offset(0, box.size.height + 6), ancestor: overlay),
       box.localToGlobal(box.size.bottomRight(const Offset(0, 6)),
@@ -909,12 +1191,14 @@ class _PcGearButtonState extends State<PcGearButton> {
         const PopupMenuItem(
             value: 'recent',
             height: 40,
-            child: _PcMenuRow(icon: Icons.history, label: 'Recent & saved PCs')),
+            child:
+                _PcMenuRow(icon: Icons.history, label: 'Recent & saved PCs')),
         if (widget.onHelp != null)
           const PopupMenuItem(
               value: 'help',
               height: 40,
-              child: _PcMenuRow(icon: Icons.help_outline_rounded, label: 'Help')),
+              child:
+                  _PcMenuRow(icon: Icons.help_outline_rounded, label: 'Help')),
         if (widget.onShare != null) ...[
           const PopupMenuDivider(height: 9),
           PopupMenuItem(
@@ -922,14 +1206,16 @@ class _PcGearButtonState extends State<PcGearButton> {
             height: 22,
             child: Text('Need help?',
                 style: TextStyle(
-                    fontFamily: kPcUiFont, fontSize: 12, color: PcColors.muted)),
+                    fontFamily: kPcUiFont,
+                    fontSize: 12,
+                    color: PcColors.muted)),
           ),
           const PopupMenuItem(
-                value: 'share',
-                height: 40,
-                child: _PcMenuRow(
-                    icon: Icons.share_outlined,
-                    label: 'Share this PC with someone you trust')),
+              value: 'share',
+              height: 40,
+              child: _PcMenuRow(
+                  icon: Icons.share_outlined,
+                  label: 'Share this PC with someone you trust')),
         ],
       ],
     );
@@ -1055,8 +1341,8 @@ class _PcShareDialog extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
           child: AnimatedBuilder(
-            animation: Listenable.merge(
-                [model, model.serverId, model.serverPasswd]),
+            animation:
+                Listenable.merge([model, model.serverId, model.serverPasswd]),
             builder: (context, _) {
               final showOneTime = model.approveMode != 'click' &&
                   model.verificationMethod != kUsePermanentPassword;
@@ -1087,16 +1373,17 @@ class _PcShareDialog extends StatelessWidget {
                   ]),
                   if (!showOneTime) const _PcPinNote(),
                   if (showOneTime)
-                  _field('One-time password',
-                      showOneTime ? model.serverPasswd.text : '-', [
-                    if (showOneTime)
-                      _action(Icons.copy_rounded, translate('Copy'),
-                          () => _copy(model.serverPasswd.text)),
-                    if (showOneTime)
-                      _action(Icons.refresh_rounded,
-                          translate('Refresh Password'),
-                          () => bind.mainUpdateTemporaryPassword()),
-                  ]),
+                    _field('One-time password',
+                        showOneTime ? model.serverPasswd.text : '-', [
+                      if (showOneTime)
+                        _action(Icons.copy_rounded, translate('Copy'),
+                            () => _copy(model.serverPasswd.text)),
+                      if (showOneTime)
+                        _action(
+                            Icons.refresh_rounded,
+                            translate('Refresh Password'),
+                            () => bind.mainUpdateTemporaryPassword()),
+                    ]),
                   const SizedBox(height: 8),
                   SizedBox(
                     height: 44,
@@ -1109,18 +1396,16 @@ class _PcShareDialog extends StatelessWidget {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12)),
                         textStyle: const TextStyle(
-                            fontFamily: kPcUiFont,
-                            fontWeight: FontWeight.w600),
+                            fontFamily: kPcUiFont, fontWeight: FontWeight.w600),
                       ).copyWith(
-                        foregroundColor: WidgetStateProperty.resolveWith(
-                            (s) => s.contains(WidgetState.hovered)
+                        foregroundColor: WidgetStateProperty.resolveWith((s) =>
+                            s.contains(WidgetState.hovered)
                                 ? PcColors.accent
                                 : PcColors.strong),
-                        side: WidgetStateProperty.resolveWith((s) =>
-                            BorderSide(
-                                color: s.contains(WidgetState.hovered)
-                                    ? PcColors.accent
-                                    : PcColors.edge)),
+                        side: WidgetStateProperty.resolveWith((s) => BorderSide(
+                            color: s.contains(WidgetState.hovered)
+                                ? PcColors.accent
+                                : PcColors.edge)),
                       ),
                       child: const Text('Done'),
                     ),
@@ -1196,7 +1481,80 @@ const kPcStatusGraceSecs = 15;
   return (true, '');
 }
 
-final _pcStarted = DateTime.now();
+/// Build 39: the "Connecting…" grace counts from when the service last came
+/// up (from the app's start until it first goes down). Restarted by any
+/// Start: the status corner's button and Settings' Stop/Start (both change
+/// the stop-service flag and the service status, which call this).
+DateTime _pcUpSince = DateTime.now();
+bool _pcWasDown = false;
+
+/// Notes whether the service is down now (stopped or not answering).
+void pcNoteServiceDown(bool down) {
+  if (down) {
+    _pcWasDown = true;
+  } else if (_pcWasDown) {
+    _pcWasDown = false;
+    _pcUpSince = DateTime.now();
+  }
+}
+
+/// Seconds since the service last came up (for the grace period).
+int pcSecsSinceServiceUp() => DateTime.now().difference(_pcUpSince).inSeconds;
+
+/// Seconds the service must be down before "Service not running" shows.
+const kPcServiceDownSecs = 3;
+
+/// The status line when the service is stopped.
+const kPcServiceNotRunning = 'Service not running';
+
+/// A calmer amber for "Service not running" (build 38; was red).
+const kPcCalmAmber = Color(0xFFF0B44C);
+
+/// The small "Start" button next to "Service not running": starts the
+/// service (as the old "Start service" link did).
+class PcStartServiceButton extends StatefulWidget {
+  const PcStartServiceButton({Key? key, this.small = false}) : super(key: key);
+  final bool small;
+
+  @override
+  State<PcStartServiceButton> createState() => _PcStartServiceButtonState();
+}
+
+class _PcStartServiceButtonState extends State<PcStartServiceButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = PcColors.accent;
+    return Tooltip(
+      message: 'Start the PC Always service',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: () => start_service(true),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            padding: EdgeInsets.symmetric(
+                horizontal: widget.small ? 9 : 11, vertical: 3),
+            decoration: BoxDecoration(
+              color: accent.withOpacity(_hover ? .22 : .12),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: accent.withOpacity(_hover ? .9 : .6)),
+            ),
+            child: Text('Start',
+                style: TextStyle(
+                    fontFamily: kPcUiFont,
+                    fontSize: widget.small ? 12 : 13,
+                    fontWeight: FontWeight.w600,
+                    color: accent)),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class PcStatusCorner extends StatefulWidget {
   const PcStatusCorner({Key? key, this.small = false, this.longest = false})
@@ -1217,6 +1575,13 @@ class PcStatusCorner extends StatefulWidget {
 class _PcStatusCornerState extends State<PcStatusCorner> {
   Timer? _grace;
 
+  /// Build 38: "Service not running" shows only once the service has been
+  /// down for [kPcServiceDownSecs]; until then the last state stays (at
+  /// start-up, "Connecting…"), so nothing flashes.
+  DateTime? _downSince;
+  Timer? _downTimer;
+  (bool, String) _shown = (false, 'Connecting…');
+
   @override
   void initState() {
     super.initState();
@@ -1230,6 +1595,7 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
   @override
   void dispose() {
     _grace?.cancel();
+    _downTimer?.cancel();
     rustDeskWinManager.unregisterActiveWindowListener(_onWindowsChanged);
     super.dispose();
   }
@@ -1249,6 +1615,7 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
       final stopped = Get.isRegistered<RxBool>(tag: 'stop-service') &&
           Get.find<RxBool>(tag: 'stop-service').value;
       final svc = stateGlobal.svcStatus.value;
+      pcNoteServiceDown(stopped || svc == SvcStatus.notReady);
       var (green, reason) = pcHomeStatus(
         stick: pcIsPortable(),
         installed: bind.mainIsInstalled(),
@@ -1258,19 +1625,43 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
             : svc == SvcStatus.connecting
                 ? 0
                 : -1,
-        secsSinceStart: DateTime.now().difference(_pcStarted).inSeconds,
+        secsSinceStart: pcSecsSinceServiceUp(),
       );
+      if (!widget.longest) {
+        if (reason == kPcServiceNotRunning) {
+          final since = _downSince ??= DateTime.now();
+          final wait = const Duration(seconds: kPcServiceDownSecs) -
+              DateTime.now().difference(since);
+          if (wait > Duration.zero) {
+            (green, reason) = _shown;
+            _downTimer ??= Timer(wait + const Duration(milliseconds: 50), () {
+              _downTimer = null;
+              if (mounted) setState(() {});
+            });
+          }
+        } else {
+          _downSince = null;
+          _downTimer?.cancel();
+          _downTimer = null;
+        }
+        _shown = (green, reason);
+      }
       var unencrypted = pcLinkState() == PcLinkState.notEncrypted;
-      var showStart =
-          stopped && pcIsPortable() == false && bind.mainIsInstalled();
+      // Build 38: a Start button while "Service not running" shows (it was
+      // a link, shown only after a manual stop); gone once it runs.
+      var showStart = reason == kPcServiceNotRunning &&
+          pcIsPortable() == false &&
+          bind.mainIsInstalled();
       if (widget.longest) {
         green = false;
-        reason = 'Service not running';
+        reason = kPcServiceNotRunning;
         unencrypted = true;
         showStart = true;
       }
       const red = kPcDangerRed;
-      final dot = green ? PcColors.green : red;
+      // A stopped service is shown in a calmer amber (build 38).
+      final calm = reason == kPcServiceNotRunning ? kPcCalmAmber : red;
+      final dot = green ? PcColors.green : calm;
       final message = green
           ? (pcIsPortable()
               ? 'Ready to connect'
@@ -1287,22 +1678,18 @@ class _PcStatusCornerState extends State<PcStatusCorner> {
               decoration: BoxDecoration(
                 color: dot,
                 shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: dot.withOpacity(.7), blurRadius: 8)],
+                boxShadow: [
+                  BoxShadow(color: dot.withOpacity(.7), blurRadius: 8)
+                ],
               ),
             ),
             if (reason.isNotEmpty) ...[
               const SizedBox(width: 7),
-              Text(reason, style: textStyle.copyWith(color: red)),
+              Text(reason, style: textStyle.copyWith(color: calm)),
             ],
             if (showStart) ...[
               const SizedBox(width: 10),
-              InkWell(
-                onTap: () => start_service(true),
-                child: Text(translate('Start service'),
-                    style: textStyle.copyWith(
-                        color: PcColors.accent,
-                        decoration: TextDecoration.underline)),
-              ),
+              PcStartServiceButton(small: small),
             ],
             if (unencrypted) ...[
               const SizedBox(width: 12),
@@ -1421,7 +1808,8 @@ class PcNoticeCard extends StatelessWidget {
                     foregroundColor: PcColors.ink,
                     elevation: 0,
                     minimumSize: oneLine ? Size.zero : null,
-                    padding: EdgeInsets.symmetric(horizontal: oneLine ? 10 : 14),
+                    padding:
+                        EdgeInsets.symmetric(horizontal: oneLine ? 10 : 14),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8)),
                     textStyle: TextStyle(
@@ -1448,481 +1836,449 @@ class PcNoticeCard extends StatelessWidget {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Network background: small dots linked by thin lines, like a network, with
-// a few soft Wi-Fi arcs, tinted lightly with the skin's accent. The dots
-// drift and pulse slowly. Drawn in code relative to the window size, so it
-// scales from the bar window to maximised. Kept to the sides and very faint,
-// so the code field, Connect and this PC's code stay easy to read.
+/// The home background (build 38): one picture, the purple hexagons with the
+/// PC Always key in its top-left corner (assets/pc_hex_bg.jpg), tinted at
+/// run time to the skin's accent; there is no picture per skin. A skin
+/// change in the gear menu rebuilds every widget, so it re-tints at once.
+///
+/// - The hexagons show only as a soft patch around the key: their opacity
+///   falls along a long ease-out curve to zero, in every direction, so the
+///   rest of the page is the plain skin background (no edge; Flutter dithers
+///   gradients, so no banding).
+/// - The key (with its sparkles) stays at full brightness; its orange
+///   contacts and white label keep their own colours. Both are cut out of
+///   the same picture in memory when it first loads.
+/// - Anchored top-left and scaled to cover the area it fills (the home page
+///   below the title bar).
+class PcHexBackground extends StatefulWidget {
+  const PcHexBackground({Key? key}) : super(key: key);
 
-/// The background always moves (Windows animations off and the other pauses
-/// below still stop it). The old "Animated background" switch is gone and a
-/// saved "off" (local option pca-animated-bg) is ignored.
-final ValueNotifier<bool> pcAnimatedBg = ValueNotifier<bool>(true);
+  static const asset = 'assets/pc_hex_bg.jpg';
 
-class PcNetworkBackground extends StatefulWidget {
-  const PcNetworkBackground({Key? key}) : super(key: key);
+  /// Picture size in pixels.
+  static const pictureSize = Size(3840, 2160);
 
-  /// One full drift cycle.
-  static const cycle = Duration(seconds: 24);
+  /// The key with its sparkles, in picture pixels.
+  static const keyBox = Rect.fromLTRB(60, 120, 820, 1215);
+
+  /// The cover scale for an [area].
+  static double scaleFor(Size area) => math.max(
+      area.width / pictureSize.width, area.height / pictureSize.height);
+
+  /// The key is drawn smaller than in the picture (build 38: 85%), scaled
+  /// from the full-size picture towards the top-left corner, and lifted a
+  /// little towards the title bar (never closer than 4 px).
+  static const keyScale = .85, keyLift = 12.0;
+
+  /// A rectangle given in picture pixels, as drawn for the key in [area].
+  static Rect keyRect(Rect r, Size area) {
+    final k = scaleFor(area) * keyScale;
+    final lift = math.min(keyLift, math.max(0.0, keyBox.top * k - 4));
+    return Rect.fromLTWH(r.left * k, r.top * k - lift, r.width * k, r.height * k);
+  }
+
+  /// A point given in picture pixels, as drawn for the key in [area].
+  static Offset keyPoint(Offset p, Size area) =>
+      keyRect(Rect.fromLTWH(p.dx, p.dy, 0, 0), area).topLeft;
+
+  /// The key's box in an [area] (top-left anchored).
+  static Rect keyBoxIn(Size area) => keyRect(keyBox, area);
+
+  /// Brightness gain for the key: its brightest parts reach the full accent.
+  static const keyGain = 1.7;
+
+  /// The hexagon lines: a faint texture, about a third as bright as the key
+  /// (half until the build 38 review, then about 28% less).
+  static const linesGain = keyGain * .36;
+
+  /// Each colour channel becomes the accent times the pixel's brightness, so
+  /// black stays black and every line takes the skin colour.
+  static ColorFilter tint(Color accent, double gain) {
+    final k = gain / 3;
+    final r = accent.red / 255 * k,
+        g = accent.green / 255 * k,
+        b = accent.blue / 255 * k;
+    return ColorFilter.matrix(<double>[
+      r, r, r, 0, 0, //
+      g, g, g, 0, 0, //
+      b, b, b, 0, 0, //
+      0, 0, 0, 1, 0,
+    ]);
+  }
+
+  /// The patch is gone by this share of the area's width (about a third)
+  /// and always before the code box (360 wide, centred): the code box,
+  /// Connect and the tiles sit on the plain background.
+  static const patchEnd = 1 / 3;
+  static const _codeBoxWidth = kPcHomeColumnWidth, _codeBoxClear = 40.0;
+
+  /// The contacts' centre in the picture, a little below them.
+  static const _contacts = Offset(700, 1150);
+
+  /// The patch's second lobe, round, below the contacts: a circle (as its
+  /// bounding square) whose fade ends before [patchEndX] and above the
+  /// bottom edge's status line and "Your code"; null when there is no room.
+  static Rect? contactsLobe(Size area) {
+    final c = keyPoint(_contacts, area);
+    final k = keyBoxIn(area);
+    final r = math.min(k.height * .5,
+        math.min(patchEndX(area) - c.dx, area.height - 48 - c.dy));
+    if (r < 12) return null;
+    return Rect.fromCircle(center: c, radius: r);
+  }
+
+  /// Where, across the area, the patch has faded out completely.
+  static double patchEndX(Size area) => math.min(
+      area.width * patchEnd, (area.width - _codeBoxWidth) / 2 - _codeBoxClear);
+
+  /// The patch's opacity at [t] (0 at the key's centre, 1 at its reach):
+  /// full near the key, then a long ease-out to zero.
+  static double patchOpacity(double t) {
+    // A long ease-out: falls from the key outwards and flattens to zero at
+    // the reach (no slope left there, so no visible edge or ring).
+    final v = 1 - t.clamp(0.0, 1.0);
+    return math.pow(v, 2.6).toDouble();
+  }
+
+  static Future<_PcHexArt?>? _art;
+
+  /// Build 39: done preparing the background (the welcome splash waits for
+  /// it, so its animation never runs while the screen is busy).
+  static Future<void> ready() => (_art ??= _PcHexArt.load());
+
+  /// Where the favourites column, "Your code" (with its copy and
+  /// Share this controls) and the status line are, in this background's own
+  /// coordinates; set by the home page after each layout. The hexagons are
+  /// dimmed behind them, so they stay crisp.
+  static final rightClear = ValueNotifier<List<Rect>>(const []);
+
+  /// The right band's brightness, as a share of the left patch's.
+  static const rightShare = .55;
+
+  /// The right band's reach from the right edge: a share of the width, and
+  /// always ending this far right of the centre block.
+  static const rightReach = .3, _blockClear = 48.0;
+  static double rightBandReach(Size area) => math.max(
+      0,
+      math.min(area.width * rightReach,
+          (area.width - kPcHomeColumnWidth) / 2 - _blockClear));
 
   @override
-  State<PcNetworkBackground> createState() => _PcNetworkBackgroundState();
+  State<PcHexBackground> createState() => _PcHexBackgroundState();
 }
 
-/// The drift is slow, so it is drawn at about 12 frames a second (not 60),
-/// and not at all while the window is minimised or hidden, during a remote
-/// session, with Windows animations off, or when switched off in the menu.
-class _PcNetworkBackgroundState extends State<PcNetworkBackground> {
-  static const _frame = Duration(milliseconds: 83);
-  static const _idle = Duration(seconds: 1);
+/// The picture and the two cut-outs made from it.
+class _PcHexArt {
+  _PcHexArt(this.picture, this.keyLayer, this.ownColours);
+  final ui.Image picture;
 
-  final ValueNotifier<double> _phase = ValueNotifier<double>(0);
-  final Stopwatch _clock = Stopwatch();
-  Timer? _timer;
-  bool _windowShown = true;
-  int _ticks = 0;
+  /// The key and its sparkles, feathered (tinted at full brightness).
+  final ui.Image keyLayer;
+
+  /// The orange contacts and the white label (drawn untinted).
+  final ui.Image ownColours;
+
+  /// Where both cut-outs sit in the picture.
+  static const cut = Rect.fromLTWH(60, 100, 840, 1200);
+
+  /// The key's outline in the picture (head, shaft and plug).
+  static const outline = <Offset>[
+    // The head (ring end), traced from the picture.
+    Offset(108, 175), Offset(128, 150), Offset(160, 136), Offset(330, 127),
+    Offset(352, 136), Offset(368, 160), Offset(480, 385), Offset(482, 405),
+    Offset(466, 440), Offset(478, 462),
+    // The shaft and the plug, along their own edges.
+    Offset(695, 905), Offset(706, 922), Offset(716, 936), Offset(799, 1101),
+    Offset(797, 1113), Offset(603, 1202), Offset(590, 1196), Offset(511, 1003),
+    Offset(518, 988), Offset(298, 560), Offset(262, 522), Offset(220, 505),
+    Offset(170, 440), Offset(100, 300), Offset(88, 235), Offset(95, 195),
+  ];
+
+  /// Moving the picture by this much (picture pixels; twelve hexagon
+  /// columns, measured at 81 px each) lands every hexagon line on another
+  /// one, and takes the key well out of the way.
+  static const latticeShift = Offset(972, 0);
+
+  static Future<_PcHexArt?> load() async {
+    try {
+      final data = await rootBundle.load(PcHexBackground.asset);
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+      final picture = (await codec.getNextFrame()).image;
+      final px =
+          (await picture.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      final pw = picture.width;
+      final w = cut.width.toInt(), h = cut.height.toInt();
+      final x0 = cut.left.toInt(), y0 = cut.top.toInt();
+
+      // The outline as a path (in the cut-out's own pixels).
+      final path = Path()
+        ..addPolygon(outline.map((o) => o - cut.topLeft).toList(), true);
+      // The key's mask: the outline with a short feather. (A widened one
+      // took in the hexagon lines meeting the key's edges, which then
+      // showed as bright stubs, specks and a ragged second edge.)
+      final rec2 = ui.PictureRecorder();
+      final c2 = Canvas(rec2);
+      final soft = Paint()
+        ..color = Colors.white
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2);
+      c2.drawPath(path, soft);
+      // A hair wider (1.5 px), so the key's own rim highlight stays.
+      c2.drawPath(
+          path,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..strokeJoin = StrokeJoin.round
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2));
+      final tightImg = await rec2.endRecording().toImage(w, h);
+      final tight =
+          (await tightImg.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      // A zone about 9 px either side of the outline: where the cut-out
+      // meets the hexagon lines.
+      final rec3 = ui.PictureRecorder();
+      Canvas(rec3).drawPath(
+          path,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 18
+            ..strokeJoin = StrokeJoin.round);
+      final edgeImg = await rec3.endRecording().toImage(w, h);
+      final edge =
+          (await edgeImg.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+
+      // Build 39: off the screen thread.
+      final layers = await compute(_pcCutOut, <Object>[
+        Uint8List.sublistView(px),
+        pw,
+        w,
+        h,
+        x0,
+        y0,
+        Uint8List.sublistView(tight),
+        Uint8List.sublistView(edge),
+      ]);
+      final key = layers[0], own = layers[1];
+      Future<ui.Image> image(Uint8List bytes) {
+        final done = Completer<ui.Image>();
+        ui.decodeImageFromPixels(
+            bytes, w, h, ui.PixelFormat.rgba8888, done.complete);
+        return done.future;
+      }
+
+      return _PcHexArt(picture, await image(key), await image(own));
+    } catch (e) {
+      debugPrint('PC Always background: $e');
+      return null;
+    }
+  }
+}
+
+class _PcHexBackgroundState extends State<PcHexBackground> {
+  _PcHexArt? _art;
 
   @override
   void initState() {
     super.initState();
-    pcAnimatedBg.addListener(_kick);
-    _schedule(Duration.zero);
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    pcAnimatedBg.removeListener(_kick);
-    _phase.dispose();
-    super.dispose();
-  }
-
-  void _kick() => _schedule(Duration.zero);
-
-  void _schedule(Duration after) {
-    _timer?.cancel();
-    _timer = Timer(after, _tick);
-  }
-
-  bool get _running =>
-      mounted &&
-      pcAnimatedBg.value &&
-      _windowShown &&
-      !stateGlobal.isMinimized &&
-      pcLinkState() == PcLinkState.idle &&
-      !_reduceMotion(context);
-
-  Future<void> _tick() async {
-    if (!mounted) return;
-    // Window state is checked about once a second, not every frame.
-    if (_ticks++ % 12 == 0 || !_clock.isRunning) {
-      try {
-        _windowShown = await windowManager.isVisible() &&
-            !await windowManager.isMinimized();
-      } catch (_) {
-        _windowShown = true;
-      }
-      if (!mounted) return;
-    }
-    if (_running) {
-      _clock.start();
-      final ms = _clock.elapsedMilliseconds %
-          PcNetworkBackground.cycle.inMilliseconds;
-      _phase.value = ms / PcNetworkBackground.cycle.inMilliseconds;
-      _schedule(_frame);
-    } else {
-      // Paused: keep the current picture, look again in a second.
-      _clock.stop();
-      _schedule(_idle);
-    }
+    (PcHexBackground._art ??= _PcHexArt.load()).then((a) {
+      if (mounted && a != null) setState(() => _art = a);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final asset = PcSkin.current.bgAsset;
-    if (asset != null) {
-      // A picture (Electric Blue's streaks) that drifts a few pixels to and
-      // fro; slightly enlarged so its edges never show. Toned down so it
-      // doesn't compete with the key art.
-      final picture = RepaintBoundary(
-        child: Transform.scale(
-          scale: 1.06,
-          child: Opacity(
-            opacity: .6,
-            child: SvgPicture.asset(asset,
-                fit: BoxFit.cover,
-                width: double.infinity,
-                height: double.infinity),
-          ),
-        ),
-      );
-      return IgnorePointer(
-        child: ClipRect(
-          child: ValueListenableBuilder<double>(
-            valueListenable: _phase,
-            child: picture,
-            builder: (context, p, child) {
-              final a = p * 2 * math.pi;
-              return Transform.translate(
-                  offset: Offset(14 * math.sin(a), 8 * math.cos(a)),
-                  child: child);
-            },
-          ),
-        ),
-      );
-    }
-    // Toned down so the lines don't compete with the key art.
-    return IgnorePointer(
-      child: Opacity(
-        opacity: .6,
-        child: RepaintBoundary(
-          child: CustomPaint(
-            painter: _NetworkPainter(PcColors.accent, _phase),
-            size: Size.infinite,
-          ),
-        ),
+    final skin = PcSkin.current;
+    return ValueListenableBuilder<List<Rect>>(
+      valueListenable: PcHexBackground.rightClear,
+      builder: (context, clear, _) => CustomPaint(
+        painter: _PcHexPainter(_art, skin.accent, skin.bg, clear),
+        child: const SizedBox.expand(),
       ),
     );
   }
 }
 
-class _NetworkPainter extends CustomPainter {
-  _NetworkPainter(this.accent, this.phase) : super(repaint: phase);
-  final Color accent;
-  final ValueListenable<double> phase;
-
-  /// Dot positions (fractions of the window) and their own drift phase,
-  /// fixed so the pattern is the same every time. None in the middle
-  /// column (code field, Connect, this PC's code) or behind the corner logo.
-  static final List<List<double>> _nodes = () {
-    final r = math.Random(20260412);
-    final out = <List<double>>[];
-    while (out.length < 30) {
-      final x = r.nextDouble(), y = r.nextDouble();
-      if ((x - .5).abs() < .24) continue;
-      if (x > .74 && y > .78) continue;
-      out.add([x, y, r.nextDouble() * 2 * math.pi, .7 + r.nextDouble() * .6]);
-    }
-    return out;
-  }();
-
-  /// Wi-Fi arcs: centre (fractions) and size (fraction of the diagonal).
-  static const _wifi = <List<double>>[
-    [.11, .34, .045],
-    [.90, .30, .035],
-    [.16, .86, .030],
-  ];
+class _PcHexPainter extends CustomPainter {
+  _PcHexPainter(this.art, this.accent, this.bg, this.clear);
+  final _PcHexArt? art;
+  final Color accent, bg;
+  final List<Rect> clear;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    if (w <= 0 || h <= 0) return;
-    final d = math.sqrt(w * w + h * h);
-    final rect = Offset.zero & size;
-    final t = phase.value * 2 * math.pi;
-    final tint = Color.lerp(Colors.white, accent, .55)!;
-
-    // Faint accent glow in the two corners.
-    for (final corner in [const Alignment(-1, -1), const Alignment(1, 1)]) {
-      canvas.drawRect(
-          rect,
-          Paint()
-            ..shader = RadialGradient(
-              center: corner,
-              radius: .9,
-              colors: [
-                accent.withOpacity(.08),
-                accent.withOpacity(.025),
-                accent.withOpacity(0),
-              ],
-              stops: const [0, .45, 1],
-            ).createShader(rect));
-    }
-
-    // Dots drift on small loops of their own.
-    final drift = d * .012;
-    final pts = [
-      for (final n in _nodes)
-        Offset(n[0] * w + drift * math.sin(t * n[3] + n[2]),
-            n[1] * h + drift * math.cos(t * n[3] * .8 + n[2] * 1.7)),
+    final area = Offset.zero & size;
+    canvas.drawRect(area, Paint()..color = bg);
+    final a = art;
+    if (a == null) return;
+    canvas.save();
+    canvas.clipRect(area);
+    final s = PcHexBackground.scaleFor(size);
+    Rect scaled(Rect r) =>
+        Rect.fromLTWH(r.left * s, r.top * s, r.width * s, r.height * s);
+    final whole = Offset.zero & PcHexBackground.pictureSize;
+    // The hexagons, half bright, faded out around the key.
+    final k = PcHexBackground.keyBoxIn(size);
+    // An oval around the key: across, from its centre to the end of the
+    // patch; down, past the key's tip (the USB contacts), fading out a bit
+    // below it. It stays in the left third, clear of "Your code".
+    final mid = k.center + Offset(0, k.height * .12);
+    final rx = math.max(PcHexBackground.patchEndX(size) - mid.dx, 1.0);
+    final ry = math.max(rx, k.height * .85);
+    const steps = 64;
+    final fade = [
+      for (var i = 0; i <= steps; i++)
+        Colors.white.withOpacity(
+            PcHexBackground.patchOpacity(i / steps).clamp(0.0, 1.0)),
     ];
+    final stops = [for (var i = 0; i <= steps; i++) i / steps];
+    // A soft oval in the mask: full at [c], easing out to exactly zero at
+    // its edge (no slope left there, so no visible edge). "Lighten" joins
+    // the ovals of one patch.
+    void oval(Offset c, double rx, double ry) {
+      if (rx < 1 || ry < 1) return;
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      canvas.scale(1, ry / rx);
+      canvas.drawRect(
+          Rect.fromCircle(
+              center: Offset.zero, radius: rx * 4 + size.longestSide * rx / ry),
+          Paint()
+            ..blendMode = BlendMode.lighten
+            ..shader = ui.Gradient.radial(Offset.zero, rx, fade, stops));
+      canvas.restore();
+    }
 
-    // Links between nearby dots, fainter the longer they are.
-    final reach = math.max(70.0, d * .17);
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (var i = 0; i < pts.length; i++) {
-      for (var j = i + 1; j < pts.length; j++) {
-        final dist = (pts[i] - pts[j]).distance;
-        if (dist > reach) continue;
-        line.color = tint.withOpacity(.10 * (1 - dist / reach));
-        canvas.drawLine(pts[i], pts[j], line);
+    // One patch: the hexagon lines at [gain], only where [mask] paints.
+    // Only the lines' light is added to the plain background ("screen"):
+    // the picture's black cells add nothing, so there is no darker patch
+    // with an edge; each line fades to nothing on its own.
+    final keyAt = PcHexBackground.keyRect(_PcHexArt.cut, size);
+    void patch(double gain, void Function() mask, {bool aroundKey = false}) {
+      canvas.saveLayer(area, Paint()..blendMode = BlendMode.screen);
+      final lines = Paint()
+        ..colorFilter = PcHexBackground.tint(accent, gain)
+        ..filterQuality = FilterQuality.medium;
+      canvas.drawImageRect(a.picture, whole, scaled(whole), lines);
+      if (aroundKey) {
+        // The key is drawn smaller than in the picture, so the picture's own
+        // key is covered by hexagons: a copy of the picture moved by whole
+        // hexagons (every line lands on a line), over a soft area around
+        // the picture's key and its ribbons.
+        canvas.saveLayer(area, Paint());
+        canvas.drawImageRect(a.picture, whole,
+            scaled(whole).shift(-_PcHexArt.latticeShift * s), lines);
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(
+                scaled(_PcHexArt.cut.inflate(40)), Radius.circular(80 * s)),
+            Paint()
+              ..color = Colors.white
+              ..blendMode = BlendMode.dstIn
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, 25 * s));
+        canvas.restore();
+        // No lines under the key itself (it is drawn over them, lightening
+        // only, so they would show through its dark body).
+        canvas.drawImageRect(
+            a.keyLayer,
+            Offset.zero & _PcHexArt.cut.size,
+            keyAt,
+            Paint()
+              ..blendMode = BlendMode.dstOut
+              ..filterQuality = FilterQuality.high);
       }
+      canvas.saveLayer(area, Paint()..blendMode = BlendMode.dstIn);
+      mask();
+      canvas.restore();
+      canvas.restore();
     }
 
-    // Dots: a soft accent halo and a small bright centre, gently pulsing.
-    final r0 = math.max(1.4, d * .0022);
-    final halo = Paint()..maskFilter = MaskFilter.blur(BlurStyle.normal, r0 * 2);
-    final dot = Paint();
-    for (var i = 0; i < pts.length; i++) {
-      final pulse = .5 + .5 * math.sin(t * 2 + _nodes[i][2]);
-      halo.color = accent.withOpacity(.06 + .06 * pulse);
-      canvas.drawCircle(pts[i], r0 * 2.6, halo);
-      dot.color = tint.withOpacity(.20 + .12 * pulse);
-      canvas.drawCircle(pts[i], r0, dot);
-    }
-
-    // Wi-Fi arcs: three rings above a dot, a slow ripple running outwards.
-    final arc = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = math.max(1.2, d * .0018);
-    for (var k = 0; k < _wifi.length; k++) {
-      final c = Offset(_wifi[k][0] * w, _wifi[k][1] * h);
-      final step = d * _wifi[k][2] / 3;
-      dot.color = tint.withOpacity(.22);
-      canvas.drawCircle(c, r0, dot);
-      for (var i = 1; i <= 3; i++) {
-        final ripple = .5 + .5 * math.sin(t * 3 - i * 1.1 + k * 2.1);
-        arc.color = accent.withOpacity(.05 + .08 * ripple);
-        canvas.drawArc(Rect.fromCircle(center: c, radius: step * i),
-            -math.pi * .75, math.pi * .5, false, arc);
+    patch(PcHexBackground.linesGain, () {
+      // The oval around the key.
+      oval(mid, rx, ry);
+      // Above the key's ring end, up to the top of the page (just under the
+      // title bar): reaches zero exactly there, so no cut-off.
+      final top = Offset(k.left + k.width * .3, k.top + k.height * .16);
+      oval(
+          top,
+          math.min(k.width * .8, PcHexBackground.patchEndX(size) - top.dx),
+          top.dy);
+      // Just below the contacts, so the patch also reaches down and right.
+      final lobe = PcHexBackground.contactsLobe(size);
+      if (lobe != null) oval(lobe.center, lobe.width / 2, lobe.width / 2);
+      // Down the left side below the key, dissolving well before the
+      // bottom edge (it reaches zero 16 px above it).
+      final low = Offset(k.left + k.width * .4,
+          k.bottom + (size.height - k.bottom) * .25);
+      final lowRy = size.height - 16 - low.dy;
+      if (lowRy > 20) {
+        oval(
+            low,
+            math.min(k.width * .7, PcHexBackground.patchEndX(size) - low.dx),
+            lowRy);
       }
+      // Dimmed behind the status line ("Service not running" / "Ready").
+      for (final r in clear) {
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(r.inflate(10), const Radius.circular(14)),
+            Paint()
+              ..color = Colors.white.withOpacity(.85)
+              ..blendMode = BlendMode.dstOut
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10));
+      }
+    }, aroundKey: true);
+
+    // The right band: the hexagons down the whole right side, fainter,
+    // strongest at the right edge and easing out towards the centre, to
+    // nothing before the centre block. A short fade at the top (under the
+    // title bar). Dimmed behind the favourites and "Your code".
+    final reach = PcHexBackground.rightBandReach(size);
+    if (reach > 24) {
+      patch(PcHexBackground.linesGain * PcHexBackground.rightShare, () {
+        canvas.drawRect(
+            area,
+            Paint()
+              ..shader = ui.Gradient.linear(Offset(size.width, 0),
+                  Offset(size.width - reach, 0), fade, stops));
+        canvas.drawRect(
+            Rect.fromLTWH(0, 0, size.width, 40),
+            Paint()
+              ..blendMode = BlendMode.dstIn
+              ..shader = ui.Gradient.linear(const Offset(0, 0),
+                  const Offset(0, 40), [Colors.transparent, Colors.white]));
+        for (final r in clear) {
+          canvas.drawRRect(
+              RRect.fromRectAndRadius(r.inflate(10), const Radius.circular(14)),
+              Paint()
+                ..color = Colors.white.withOpacity(.85)
+                ..blendMode = BlendMode.dstOut
+                ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10));
+        }
+      });
     }
-  }
 
-  @override
-  bool shouldRepaint(_NetworkPainter old) =>
-      old.accent != accent || old.phase != phase;
-}
-
-/// The home art (the PC Always key, a transparent PNG), drawn straight onto
-/// the window background in every layout, tilted a little towards upright.
-/// It scales smoothly with the window: its visible part is about 64% of the
-/// window height, as wide as the room left of the code field allows, near
-/// the left edge and in the upper part of the space between the logo strip
-/// and the status bar / tiles. It never reaches the window edges, the logo,
-/// the code field, Connect, the status bar or the tiles.
-class PcKeyArt extends StatelessWidget {
-  const PcKeyArt(
-      {Key? key,
-      this.columnWidth = kPcArtColumn,
-      this.top = 0,
-      this.bottom = 0,
-      this.opacity = .85})
-      : super(key: key);
-
-  /// Brighter in the compact layouts, where the key is small.
-  final double opacity;
-
-  /// Width of the centred code field / Connect column.
-  final double columnWidth;
-
-  /// Space kept free above (logo strip) and below (status bar, tiles).
-  final double top, bottom;
-
-  static const asset = 'assets/pc_key_art.png';
-
-  /// Picture size in pixels.
-  static const _pw = 1144.0, _ph = 1466.0;
-
-  /// The picture turns about this point (the middle of its visible part).
-  static const _pivot = Offset(547.5, 751.5);
-
-  /// Extra turn clockwise, towards upright: 20% of the key's ~38° tilt.
-  static const _turn = 7.5 * math.pi / 180;
-
-  /// The visible part after the turn, in picture pixels around [_pivot]
-  /// (measured from the picture; the rest is fully transparent).
-  static const _box = Rect.fromLTRB(-443, -579, 434, 591);
-
-  static const _margin = 6.0;
-
-  /// Smallest visible height when the window allows it (the minimum window
-  /// size gives at least this), so the key and its logo stay recognisable.
-  static const _minHeight = 140.0;
-
-  /// Visible height as a share of the window height.
-  static const _heightShare = .64;
-
-  /// Where the visible part sits in the free height: 0 top, .5 middle.
-  static const _lift = .2;
-
-  /// Where it sits in the free width: 0 left, .5 middle.
-  static const _shift = .25;
-
-  /// Gap kept between the key and the code field; grows smoothly with the
-  /// window (16 to 26px).
-  static double gap(double windowWidth) =>
-      (windowWidth * .026).clamp(16.0, 26.0).toDouble();
-
-  /// The visible part's rectangle (after the turn) for a [body] of that
-  /// size; null if there is no room at all.
-  static Rect? _visible(Size body,
-      {required double columnWidth, double top = 0, double bottom = 0}) {
-    final ww = body.width, wh = body.height;
-    final band = wh - top - bottom;
-    final right = math.min(ww / 3, ww / 2 - columnWidth / 2 - gap(ww));
-    final span = right - _margin;
-    final aspect = _box.width / _box.height;
-    var h = math.min(math.max(wh * _heightShare, _minHeight), band - 8);
-    var w = h * aspect;
-    if (w > span) {
-      w = span;
-      h = w / aspect;
-    }
-    if (w < 10 || h < 14) return null;
-    return Rect.fromLTWH(_margin + (span - w) * _shift,
-        top + 4 + (band - 8 - h) * _lift, w, h);
-  }
-
-  /// Where the whole, unturned picture goes; [build] turns it about [_pivot].
-  static Rect? place(Size body,
-      {required double columnWidth, double top = 0, double bottom = 0}) {
-    final v = _visible(body,
-        columnWidth: columnWidth, top: top, bottom: bottom);
-    if (v == null) return null;
-    final s = v.width / _box.width;
-    final pivot = Offset(v.left - _box.left * s, v.top - _box.top * s);
-    return Rect.fromLTWH(pivot.dx - _pivot.dx * s, pivot.dy - _pivot.dy * s,
-        _pw * s, _ph * s);
-  }
-
-  /// Whether the home body [body] shows the key at no less than its own
-  /// minimum height (the full layout's placement).
-  static bool fullSizeAt(Size body) {
-    final v = _visible(body,
-        columnWidth: kPcArtColumn, top: kPcArtTop, bottom: kPcArtBottom);
-    return v != null && v.height >= _minHeight - .5;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: LayoutBuilder(builder: (context, box) {
-        final r = place(box.biggest,
-            columnWidth: columnWidth, top: top, bottom: bottom);
-        if (r == null) return const SizedBox.shrink();
-        final dpr = MediaQuery.of(context).devicePixelRatio;
-        return Stack(children: [
-          Positioned.fromRect(
-            rect: r,
-            child: Transform.rotate(
-              angle: _turn,
-              alignment: Alignment(
-                  _pivot.dx / _pw * 2 - 1, _pivot.dy / _ph * 2 - 1),
-              child: Opacity(
-                opacity: opacity,
-                child: Image.asset(asset,
-                    width: r.width,
-                    height: r.height,
-                    fit: BoxFit.contain,
-                    // Decoded at twice the drawn size and scaled with the
-                    // best filter, so thin details survive.
-                    filterQuality: FilterQuality.high,
-                    cacheHeight:
-                        (r.height * dpr * 2).round().clamp(1, _ph.toInt())),
-              ),
-            ),
-          ),
-        ]);
-      }),
-    );
-  }
-}
-class PcAmbientGlow extends StatelessWidget {
-  const PcAmbientGlow({Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(sigmaX: 36, sigmaY: 36),
-        child: Transform(
-          alignment: Alignment.center,
-          transform: Matrix4.diagonal3Values(540 / 330, 1, 1),
-          child: Container(
-            width: 330,
-            height: 330,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: RadialGradient(
-                colors: [
-                  PcColors.accent.withOpacity(.06),
-                  Color.lerp(PcColors.accent, Colors.white, .5)!
-                      .withOpacity(.045),
-                  Color.lerp(PcColors.accent, Colors.white, .85)!
-                      .withOpacity(.024),
-                  PcColors.accent.withOpacity(0),
-                ],
-                stops: [0, .30, .58, 1],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A soft, faint beam of light from just under the title bar down towards the
-/// code field, tinted with the skin's accent. Fills its box: narrow at the
-/// top, wider and fading out at the bottom.
-class PcLightBeam extends StatelessWidget {
-  const PcLightBeam({Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    // Clipped to its own box, so its blur never spills up into the title bar.
-    return IgnorePointer(
-      child: ClipRect(
-        child: ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 6),
-          child: CustomPaint(
-              painter: _PcBeamPainter(PcColors.accent, PcSkin.generation)),
-        ),
-      ),
-    );
-  }
-}
-
-class _PcBeamPainter extends CustomPainter {
-  _PcBeamPainter(this.color, this.skin);
-  final Color color;
-  final int skin;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2;
-    final top = size.width * .05;
-    final bottom = size.width * .19;
-    final path = Path()
-      ..moveTo(cx - top, 0)
-      ..lineTo(cx + top, 0)
-      ..lineTo(cx + bottom, size.height)
-      ..lineTo(cx - bottom, size.height)
-      ..close();
-    final light = Color.lerp(color, Colors.white, .35)!;
-    canvas.drawPath(
-        path,
+    // The key at full brightness, then its own colours, scaled straight
+    // from the full-size picture (high quality). "Lighten": the cut-out
+    // only brightens, so its feathered edge never leaves dark specks.
+    final cut = Offset.zero & _PcHexArt.cut.size;
+    canvas.drawImageRect(
+        a.keyLayer,
+        cut,
+        keyAt,
         Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              light.withOpacity(.10),
-              light.withOpacity(.045),
-              light.withOpacity(0),
-            ],
-            stops: const [0, .55, 1],
-          ).createShader(Offset.zero & size));
+          ..blendMode = BlendMode.lighten
+          ..colorFilter = PcHexBackground.tint(accent, PcHexBackground.keyGain)
+          ..filterQuality = FilterQuality.high);
+    canvas.drawImageRect(a.ownColours, cut, keyAt,
+        Paint()..filterQuality = FilterQuality.high);
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_PcBeamPainter old) =>
-      old.color != color || old.skin != skin;
+  bool shouldRepaint(_PcHexPainter old) =>
+      old.art != art ||
+      old.accent != accent ||
+      old.bg != bg ||
+      !listEquals(old.clear, clear);
 }
 
 /// Centred screens (Passcode, PC PIN setup): scroll without a scrollbar next
@@ -1937,12 +2293,11 @@ Widget pcScrollNoBar(BuildContext context, Widget child) => ScrollConfiguration(
 Widget pcCentredScroll(Widget child) => LayoutBuilder(
     builder: (context, c) => SingleChildScrollView(
           child: ConstrainedBox(
-            constraints: BoxConstraints(
-                minWidth: c.maxWidth, minHeight: c.maxHeight),
+            constraints:
+                BoxConstraints(minWidth: c.maxWidth, minHeight: c.maxHeight),
             child: Center(child: child),
           ),
         ));
-
 
 /// This PC's own code with a copy button, so someone else can enter it to connect.
 /// True when [code] is this PC's own code (spaces ignored).
@@ -2013,11 +2368,15 @@ void pcShowNotice(String text,
   });
 }
 
-const kPcPortableNote =
-    'This stick connects out only. To reach this PC remotely, install PC Always.';
+/// The stick's footer (build 39: "This stick connects out only." removed);
+/// "install PC Always" is a link that starts the installer.
+const kPcPortableNoteLead = 'To reach this PC remotely, ';
+const kPcPortableNoteLink = 'install PC Always';
+const kPcPortableNote = '$kPcPortableNoteLead$kPcPortableNoteLink.';
 
 /// Hover line on the link icon at the left end of the code box.
-const kPcLinkIconTip = 'Click to type the code of the PC you want to connect to.';
+const kPcLinkIconTip =
+    'Click to type the code of the PC you want to connect to.';
 
 /// The link icon at the left end of the code box: one line on hover, and a
 /// click calls [onTap] (puts the cursor in the box). (Until build 34 it sat
@@ -2046,7 +2405,7 @@ class PcLinkIcon extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: Icon(Icons.link_rounded,
-              size: 21,
+              size: 21 * kPcFieldScale,
               color: PcColors.accent.withOpacity(focused ? 1 : .8)),
         ),
       ),
@@ -2065,6 +2424,10 @@ class PcOwnCode extends StatelessWidget {
   static const rowHeight = 32.0;
   static const height = rowHeight;
 
+  /// The whole row, for the hover line's place (right edges aligned, so it
+  /// stays inside the window in the bottom-right corner).
+  static final _rowLink = LayerLink();
+
   @override
   Widget build(BuildContext context) {
     // The USB stick copy only connects out: it has no code of its own, so
@@ -2075,12 +2438,7 @@ class PcOwnCode extends StatelessWidget {
         child: Center(
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(kPcPortableNote,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontFamily: kPcUiFont,
-                    fontSize: 13,
-                    color: PcColors.soft)),
+            child: const PcInstallNote(),
           ),
         ),
       );
@@ -2098,13 +2456,15 @@ class PcOwnCode extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Hover: what the code is for, just below the row (never
-                // over the code or the copy icon).
+                // Hover: what the code is for, just above the row (it sits
+                // in the bottom-right corner; never over the code or the
+                // copy icon).
                 PcSideTooltip(
                   message: kPcOwnCodeHint,
-                  targetAnchor: Alignment.bottomLeft,
-                  followerAnchor: Alignment.topLeft,
-                  offset: const Offset(-12, 8),
+                  anchorLink: _rowLink,
+                  targetAnchor: Alignment.topRight,
+                  followerAnchor: Alignment.bottomRight,
+                  offset: const Offset(0, -8),
                   fontSize: 15,
                   maxWidth: 440,
                   child: Text('Your code:',
@@ -2156,7 +2516,7 @@ class PcOwnCode extends StatelessWidget {
         },
       ),
     );
-    return row;
+    return CompositedTransformTarget(link: _rowLink, child: row);
   }
 }
 
@@ -2171,9 +2531,12 @@ final pcHomeColumnKey = GlobalKey();
 /// The prompt cards (install, update, permissions) above the column, measured.
 final pcHomeCardsKey = GlobalKey();
 
-/// Above the code field inside the centred code column: the same height as
-/// this PC's code line below it, so the field and Connect stay centred.
-const double kPcColumnTopSpacer = 10 + PcOwnCode.height;
+/// Above the code field inside the centred code column: nothing since build
+/// 38 ("Your code" moved to the bottom-right corner).
+const double kPcColumnTopSpacer = 0;
+
+/// "Your code" in the bottom-right corner, level with the status line.
+const double kPcOwnCodeRight = 16, kPcOwnCodeBottom = 10;
 
 /// Where the prompt cards go: [child] centred across, its top level with
 /// the top of Favorites (just under the title bar, [top] being the title
@@ -2210,8 +2573,71 @@ class _PcCardsLayout extends SingleChildLayoutDelegate {
 /// Favorites column width (the approved size; never narrower).
 const double kPcFavoritesWidth = 240;
 
+/// The home's centre block (the code field with its line and link icon, and
+/// the Connect row): 40% larger since build 38 (was 360 wide).
+// Then 15% smaller twice, to sit closer to the key's width.
+const double kPcFieldScale = 1.4 * .85 * .85;
+const double kPcHomeColumnWidth = 360 * kPcFieldScale;
+
+/// The Connect key's width (build 38): 1.10 times the code field at first,
+/// then 15%, 25% and 15% smaller in turn; the height always follows the
+/// picture, so the scale is uniform.
+/// Then a further 10% smaller; its own size from here (the field was made
+/// 15% smaller at the same time, which does not shrink the key).
+const double kPcConnectKeyWidth = 360 * 1.4 * (1.10 * .85 * .75 * .85) * .9;
+
+/// The centre block's height at full size (about: the field, the gap and
+/// the key with its press travel).
+const double kPcHomeBlockHeight =
+    80 * kPcFieldScale / 1.4 + 8 + kPcConnectKeyWidth * 454 / 1399 + 3;
+
+/// In small windows the centre block (field and Connect key together) is
+/// scaled down evenly, to no less than this; full size when there's room.
+const double kPcBlockMinScale = .57;
+
+/// Room kept below the centre block for the bottom corners (status line,
+/// "Your code").
+const double kPcBlockBelow = 60;
+
+/// The centre block's scale in a home body of [size]: as large as fits
+/// between the favourites column (on both sides, so it stays centred) and
+/// above the bottom corners, from [kPcBlockMinScale] up to 1.
+double pcHomeBlockScale(Size size) {
+  final side = kPcFavoritesWidth + kPcFavoritesRight + kPcMinGap;
+  final sw = (size.width - 2 * side) / kPcHomeBlockWidth;
+  final sh = (size.height * (.5 - kPcColumnDrop) + kPcColumnLift - kPcBlockBelow) *
+      2 /
+      kPcHomeBlockHeight;
+  return math.min(1.0, math.min(sw, sh)).clamp(kPcBlockMinScale, 1.0);
+}
+
+/// The centre block: the code field, or the key with room for the "?"
+/// (34 px and a 10 px gap) on both sides (so the key stays centred),
+/// whichever is wider.
+const double kPcHomeBlockWidth =
+    kPcConnectKeyWidth + 2 * (34 + 10) > kPcHomeColumnWidth
+        ? kPcConnectKeyWidth + 2 * (34 + 10)
+        : kPcHomeColumnWidth;
+
+/// How far below the middle the centre block's centre sits, as a share of
+/// the window's height (build 38), then lifted by [kPcColumnLift] px.
+const double kPcColumnDrop = .10;
+const double kPcColumnLift = 14;
+
 /// The heading over the favourite tiles (home screen and gear menu).
-const kPcFavoritesHeading = 'One-Click / Favorites';
+const kPcFavoritesHeading = 'MY ONE-CLICK FAVORITES';
+
+/// The heading's size and spacing (build 38: 20% larger, capitals).
+const double kPcFavoritesHeadingSize = 12.6, kPcFavoritesHeadingSpacing = 1.1;
+
+/// The heading's colour: the skin's accent, near full brightness; white
+/// where the accent itself is too dark to read on the background.
+Color pcFavoritesHeadingColour() {
+  final a = PcColors.accent;
+  return a.computeLuminance() < .18
+      ? Colors.white
+      : Color.lerp(a, Colors.white, .12)!;
+}
 
 /// Gap kept between any two elements at the minimum size.
 const double kPcMinGap = 12;
@@ -2220,8 +2646,6 @@ const double kPcMinGap = 12;
 const double kPcStatusLeft = 18, kPcStatusBottom = 16;
 const double kPcFavoritesRight = 14, kPcFavoritesBottom = 12;
 const double kPcFavoritesTop = kPcCaptionHeight + 10;
-const double kPcArtTop = kPcCaptionHeight + 4, kPcArtBottom = 78;
-const double kPcArtColumn = 420;
 
 /// Smallest home body (the window without its frame) where every element
 /// keeps its place and full size: the code [column] centred, the prompt
@@ -2233,18 +2657,25 @@ Size pcHomeMinBody({
   required Size cards,
   required Size favorites,
   required Size status,
+  Size ownCode = Size.zero,
 }) {
+  // The centre block may be scaled down to [kPcBlockMinScale].
+  column = column * kPcBlockMinScale;
   final fav = favorites.width + kPcFavoritesRight + kPcMinGap;
   // Width: Favorites right of the centred column (and of the cards when there
-  // are any), the key art left of it, the status line on its own.
+  // are any); the status line (bottom-left) and "Your code" (bottom-right)
+  // side by side.
   var w = column.width + 2 * fav;
   if (cards.height > 0) w = math.max(w, cards.width + 2 * fav);
-  w = math.max(w, kPcStatusLeft + status.width + kPcMinGap);
-  while (!PcKeyArt.fullSizeAt(Size(w, 100000))) {
-    w += 1;
-  }
+  w = math.max(
+      w,
+      kPcStatusLeft +
+          status.width +
+          kPcMinGap +
+          ownCode.width +
+          kPcOwnCodeRight);
   // Height: the column, centred, clear of the title bar and the cards above
-  // and of the status line below.
+  // and of the bottom corners below.
   // A card sits at the top, level with Favorites; the code field (below the
   // column's top spacer) stays a gap below it.
   final above = math.max(
@@ -2252,22 +2683,47 @@ Size pcHomeMinBody({
       cards.height > 0
           ? kPcFavoritesTop + cards.height + kPcMinGap - kPcColumnTopSpacer
           : 0.0);
-  final below = kPcStatusBottom + status.height + kPcMinGap;
+  final statusTop = kPcStatusBottom + status.height;
+  final below =
+      math.max(statusTop, kPcOwnCodeBottom + ownCode.height) + kPcMinGap;
   var h = column.height + 2 * math.max(above, below);
-  // Favorites from under the title bar down; clear of the status line when
-  // the two could meet side by side.
+  // The block sits [kPcColumnDrop] of the height below the middle: room
+  // below it for the corners.
+  h = math.max(
+      h, (column.height / 2 + below - kPcColumnLift) / (.5 - kPcColumnDrop));
+  // Favorites from under the title bar down, above "Your code"; clear of the
+  // status line when the two could meet side by side.
   final side = kPcStatusLeft + status.width + kPcMinGap >
       w - favorites.width - kPcFavoritesRight;
   h = math.max(
       h,
       kPcFavoritesTop +
           favorites.height +
-          (side ? kPcMinGap + status.height + kPcStatusBottom : kPcFavoritesBottom));
-  while (!PcKeyArt.fullSizeAt(Size(w, h))) {
-    h += 1;
+          math.max(
+              ownCode.height > 0
+                  ? kPcMinGap + ownCode.height + kPcOwnCodeBottom
+                  : kPcFavoritesBottom,
+              side ? kPcMinGap + statusTop : 0));
+  // The background's key: fully visible, left of the code column and above
+  // the status line.
+  bool keyClear(double w, double h) {
+    final k = PcHexBackground.keyBoxIn(Size(w, h - kPcCaptionHeight));
+    return k.right + kPcMinGap <= (w - column.width) / 2 &&
+        k.bottom + kPcMinGap <= h - kPcCaptionHeight - statusTop;
   }
-  return Size(w.ceilToDouble(), h.ceilToDouble());
+
+  for (var i = 0; i < 4000 && !keyClear(w, h); i++) {
+    final k = PcHexBackground.keyBoxIn(Size(w, h - kPcCaptionHeight));
+    if (k.right + kPcMinGap > (w - column.width) / 2) w += 1;
+    if (k.bottom + kPcMinGap > h - kPcCaptionHeight - statusTop) h += 1;
+  }
+  // Never below the approved minimum window (908x384).
+  return Size(math.max(w, kPcHomeMinFloor.width).ceilToDouble(),
+      math.max(h, kPcHomeMinFloor.height).ceilToDouble());
 }
+
+/// The smallest home window ever allowed (the approved build 37 minimum).
+const kPcHomeMinFloor = Size(908, 384);
 
 /// Moves the window when an empty area is pressed and dragged.
 /// Placed underneath the content, so the field and buttons keep their clicks.
@@ -2330,8 +2786,9 @@ const double kPcCaptionHeight = 46;
 const double kPcCaptionButtonsWidth = 3 * 34 + 6;
 
 /// The strip's logo, at its original proportions (1 = the original 70px
-/// header logo): "PC" about 32px tall, "ALWAYS" easy to read.
-const double kPcCaptionLogoScale = .46;
+/// header logo): "PC" about 38px tall, "ALWAYS" easy to read (build 38:
+/// 20% larger, was .46).
+const double kPcCaptionLogoScale = .55;
 
 /// The home screen has no title bar: this strip along the top moves the window
 /// (Windows snap included, as it uses the system move; double-click to
@@ -2422,8 +2879,8 @@ class _PcCaptionStripState extends State<PcCaptionStrip> with WindowListener {
               bottom: 0,
               child: IgnorePointer(
                 child: Center(
-                    child: PcAlwaysLogo(
-                        scale: kPcCaptionLogoScale, bright: true)),
+                    child:
+                        PcAlwaysLogo(scale: kPcCaptionLogoScale, bright: true)),
               ),
             ),
           ]),
@@ -2569,7 +3026,6 @@ class PcStatusDot extends StatefulWidget {
 }
 
 class _PcStatusDotState extends State<PcStatusDot> {
-
   @override
   void initState() {
     super.initState();
@@ -2609,8 +3065,7 @@ class _PcStatusDotState extends State<PcStatusDot> {
         label = translate('not_ready_status');
       }
       return Tooltip(
-        message:
-            unencrypted ? '$label  ·  Not encrypted' : label,
+        message: unencrypted ? '$label  ·  Not encrypted' : label,
         textStyle: TextStyle(
             fontFamily: kPcUiFont, fontSize: 12, color: PcColors.soft),
         decoration: BoxDecoration(
@@ -2626,7 +3081,8 @@ class _PcStatusDotState extends State<PcStatusDot> {
               width: 7,
               height: 7,
               decoration: BoxDecoration(
-                  color: unencrypted ? kColorWarn : dot, shape: BoxShape.circle),
+                  color: unencrypted ? kColorWarn : dot,
+                  shape: BoxShape.circle),
             ),
           ),
         ),
@@ -2673,6 +3129,7 @@ class PcSideMenu extends StatefulWidget {
   final VoidCallback onSettings;
   final VoidCallback onRecent;
   final VoidCallback onHelp;
+
   /// Null on the USB stick copy: it cannot be shared (no service).
   final VoidCallback? onShare;
 
@@ -2787,7 +3244,8 @@ class _PcSideMenuState extends State<PcSideMenu>
                     width: 32,
                     height: 32,
                     child: Center(
-                        child: PcHoverIcon(icon: Icons.close_rounded, size: 18)),
+                        child:
+                            PcHoverIcon(icon: Icons.close_rounded, size: 18)),
                   ),
                 ),
               ),
@@ -2797,99 +3255,110 @@ class _PcSideMenuState extends State<PcSideMenu>
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: PcMinWhileShown(
-                // While open, the window keeps room for the whole menu: its
-                // header (under the title bar) and every item.
-                part: 'menu',
-                extra: const Size(0, 4 + kPcCaptionHeight + 8 + 32 + 8),
-                child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // The installed PC's own code, always findable here. The
-                  // USB stick has no code of its own (it only connects out).
-                  if (!pcIsPortable()) ...[
-                    const _PcMenuOwnCode(),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 6, horizontal: 6),
-                      child: Divider(height: 1, color: PcColors.edge),
-                    ),
-                  ],
-                  // Favorites are always here too, also when the home screen
-                  // is too narrow to show them beside the code field.
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
-                    child: PcFavoritesColumn(width: widget.width - 28),
-                  ),
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-                    child: Divider(height: 1, color: PcColors.edge),
-                  ),
-                  // Red while someone is connected to this PC; greyed
-                  // "No active connection" otherwise (after Disconnect too).
-                  if (widget.onDisconnect != null)
-                    _PcPanelItem(
-                        icon: Icons.link_off_rounded,
-                        label: 'Disconnect',
-                        color: kPcDangerRed,
-                        onTap: () => _run(widget.onDisconnect!))
-                  else if (!pcIsPortable())
-                    const _PcPanelItem(
-                        icon: Icons.link_off_rounded,
-                        label: 'No active connection',
-                        onTap: null),
-                  if (widget.onConnections != null)
-                    _item(Icons.people_outline_rounded, 'Connections',
-                        widget.onConnections!),
-                  _item(Icons.settings_outlined, translate('Settings'),
-                      widget.onSettings),
-                  _item(Icons.history, 'Recent & saved PCs', widget.onRecent),
-                  if (widget.onPaired != null)
-                    _item(Icons.usb_rounded, 'Paired devices', widget.onPaired!),
-                  if (widget.onChangePin != null)
-                    _item(Icons.pin_outlined, 'Change PC PIN', widget.onChangePin!),
-                  if (widget.onSetupHome != null && _needsHome)
-                    _item(Icons.home_outlined, 'Set up this PC as your home PC',
-                        widget.onSetupHome!),
-                  if (widget.onRecover != null)
-                    _item(Icons.key_rounded, 'Recover access', widget.onRecover!),
-                  _item(Icons.help_outline_rounded, 'Help', widget.onHelp),
-                  if (widget.onAbout != null)
-                    _item(Icons.info_outline_rounded, 'About', widget.onAbout!),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-                    child: Divider(height: 1, color: PcColors.edge),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                    child: Text('Appearance',
-                        style: TextStyle(
-                            fontFamily: kPcUiFont,
-                            fontSize: 12,
-                            color: PcColors.muted)),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
-                    child: PcSkinPicker(onChanged: () => setState(() {})),
-                  ),
-                  if (widget.onShare != null) ...[
-                    Padding(
-                      padding: EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-                      child: Divider(height: 1, color: PcColors.edge),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(12, 4, 12, 2),
-                      child: Text('Need help?',
-                          style: TextStyle(
-                              fontFamily: kPcUiFont,
-                              fontSize: 12,
-                              color: PcColors.muted)),
-                    ),
-                    _item(Icons.share_outlined,
-                          'Share this PC with someone you trust', widget.onShare!),
-                  ],
-                ],
-              )),
+                  // While open, the window keeps room for the whole menu: its
+                  // header (under the title bar) and every item.
+                  part: 'menu',
+                  extra: const Size(0, 4 + kPcCaptionHeight + 8 + 32 + 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // The installed PC's own code, always findable here. The
+                      // USB stick has no code of its own (it only connects out).
+                      if (!pcIsPortable()) ...[
+                        const _PcMenuOwnCode(),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 6, horizontal: 6),
+                          child: Divider(height: 1, color: PcColors.edge),
+                        ),
+                      ],
+                      // Favorites are always here too, also when the home screen
+                      // is too narrow to show them beside the code field.
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
+                        child: PcFavoritesColumn(width: widget.width - 28),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 6, horizontal: 6),
+                        child: Divider(height: 1, color: PcColors.edge),
+                      ),
+                      // Red while someone is connected to this PC; greyed
+                      // "No active connection" otherwise (after Disconnect too).
+                      if (widget.onDisconnect != null)
+                        _PcPanelItem(
+                            icon: Icons.link_off_rounded,
+                            label: 'Disconnect',
+                            color: kPcDangerRed,
+                            onTap: () => _run(widget.onDisconnect!))
+                      else if (!pcIsPortable())
+                        const _PcPanelItem(
+                            icon: Icons.link_off_rounded,
+                            label: 'No active connection',
+                            onTap: null),
+                      if (widget.onConnections != null)
+                        _item(Icons.people_outline_rounded, 'Connections',
+                            widget.onConnections!),
+                      _item(Icons.settings_outlined, translate('Settings'),
+                          widget.onSettings),
+                      _item(
+                          Icons.history, 'Recent & saved PCs', widget.onRecent),
+                      if (widget.onPaired != null)
+                        _item(Icons.usb_rounded, 'Paired devices',
+                            widget.onPaired!),
+                      if (widget.onChangePin != null)
+                        _item(Icons.pin_outlined, 'Change PC PIN',
+                            widget.onChangePin!),
+                      if (widget.onSetupHome != null && _needsHome)
+                        _item(
+                            Icons.home_outlined,
+                            'Set up this PC as your home PC',
+                            widget.onSetupHome!),
+                      if (widget.onRecover != null)
+                        _item(Icons.key_rounded, 'Recover access',
+                            widget.onRecover!),
+                      _item(Icons.help_outline_rounded, 'Help', widget.onHelp),
+                      if (widget.onAbout != null)
+                        _item(Icons.info_outline_rounded, 'About',
+                            widget.onAbout!),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 6, horizontal: 6),
+                        child: Divider(height: 1, color: PcColors.edge),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                        child: Text('Appearance',
+                            style: TextStyle(
+                                fontFamily: kPcUiFont,
+                                fontSize: 12,
+                                color: PcColors.muted)),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                        child: PcSkinPicker(onChanged: () => setState(() {})),
+                      ),
+                      if (widget.onShare != null) ...[
+                        Padding(
+                          padding:
+                              EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+                          child: Divider(height: 1, color: PcColors.edge),
+                        ),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(12, 4, 12, 2),
+                          child: Text('Need help?',
+                              style: TextStyle(
+                                  fontFamily: kPcUiFont,
+                                  fontSize: 12,
+                                  color: PcColors.muted)),
+                        ),
+                        _item(
+                            Icons.share_outlined,
+                            'Share this PC with someone you trust',
+                            widget.onShare!),
+                      ],
+                    ],
+                  )),
             ),
           ),
         ],
@@ -3093,7 +3562,8 @@ class _PcPanelItemState extends State<_PcPanelItem> {
         Icon(widget.icon, size: 17, color: color),
         const SizedBox(width: 11),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(widget.label,
                 style: TextStyle(
                     fontFamily: kPcUiFont,
@@ -3109,8 +3579,7 @@ class _PcPanelItemState extends State<_PcPanelItem> {
   @override
   Widget build(BuildContext context) {
     if (widget.onTap == null) return _disabled();
-    final color =
-        widget.color ?? (_hover ? PcColors.accent : PcColors.text);
+    final color = widget.color ?? (_hover ? PcColors.accent : PcColors.text);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -3149,7 +3618,9 @@ class _PcPanelItemState extends State<_PcPanelItem> {
 /// A hover tooltip in the overlay, placed by anchors on [child]: by default
 /// directly below it, right edges aligned, with a small gap (the One-Click
 /// tile: it never covers the tile or its button, never reaches the title
-/// bar). Appears after a short wait, goes when the pointer leaves.
+/// bar). Appears at once (build 38), goes when the pointer leaves.
+/// [anchorLink]: place it by another widget (wrapped in a
+/// CompositedTransformTarget with that link) instead of [child].
 /// [opaque] false lets clicks reach what lies under [child] (a hover-only
 /// label drawn over a text field).
 class PcSideTooltip extends StatefulWidget {
@@ -3162,7 +3633,8 @@ class PcSideTooltip extends StatefulWidget {
       this.offset = const Offset(0, 6),
       this.fontSize = 12.5,
       this.maxWidth = 250,
-      this.opaque = true});
+      this.opaque = true,
+      this.anchorLink});
   final String message;
   final Widget child;
   final Alignment targetAnchor;
@@ -3171,6 +3643,7 @@ class PcSideTooltip extends StatefulWidget {
   final double fontSize;
   final double maxWidth;
   final bool opaque;
+  final LayerLink? anchorLink;
 
   @override
   State<PcSideTooltip> createState() => _PcSideTooltipState();
@@ -3179,24 +3652,13 @@ class PcSideTooltip extends StatefulWidget {
 class _PcSideTooltipState extends State<PcSideTooltip> {
   final _link = LayerLink();
   final _portal = OverlayPortalController();
-  Timer? _wait;
 
   void _enter() {
-    _wait?.cancel();
-    _wait = Timer(const Duration(milliseconds: 450), () {
-      if (mounted) _portal.show();
-    });
+    if (mounted && !_portal.isShowing) _portal.show();
   }
 
   void _exit() {
-    _wait?.cancel();
     if (_portal.isShowing) _portal.hide();
-  }
-
-  @override
-  void dispose() {
-    _wait?.cancel();
-    super.dispose();
   }
 
   @override
@@ -3206,7 +3668,7 @@ class _PcSideTooltipState extends State<PcSideTooltip> {
       // In a loose Stack, so the follower is the tooltip's own size.
       overlayChildBuilder: (context) => Stack(children: [
         CompositedTransformFollower(
-          link: _link,
+          link: widget.anchorLink ?? _link,
           targetAnchor: widget.targetAnchor,
           followerAnchor: widget.followerAnchor,
           offset: widget.offset,
@@ -3239,15 +3701,368 @@ class _PcSideTooltipState extends State<PcSideTooltip> {
           ),
         ),
       ]),
-      child: CompositedTransformTarget(
-        link: _link,
-        child: MouseRegion(
+      child: () {
+        final hover = MouseRegion(
           opaque: widget.opaque,
           onEnter: (_) => _enter(),
           onExit: (_) => _exit(),
           child: widget.child,
-        ),
+        );
+        return widget.anchorLink != null
+            ? hover
+            : CompositedTransformTarget(link: _link, child: hover);
+      }(),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Build 38: the line-art scene above the code box.
+
+/// The line drawing of someone at a café table, linked by dotted arcs to an
+/// office and a house (assets/pc_cafe_scene.png, the full-size original),
+/// in the empty space above "Enter PC code". Its black becomes see-through
+/// (brightness becomes opacity, so the lines' glow stays and no dark fringe
+/// is left), and it is drawn in the skin's accent at [opacity], feathered
+/// to nothing on every side. Uniform scale only; never behind or below the
+/// code box, and clear of the favourites column.
+class PcSceneBackdrop extends StatelessWidget {
+  const PcSceneBackdrop({Key? key, required this.captionHeight})
+      : super(key: key);
+
+  /// The title bar's height in this widget's own pixels.
+  final double captionHeight;
+
+  /// The top of the code field in this widget's own pixels; set by the
+  /// home page after each layout.
+  static final fieldTop = ValueNotifier<double?>(null);
+
+  static const asset = 'assets/pc_cafe_scene.png';
+  static const pictureSize = Size(3168, 1344);
+
+  /// The part of the picture with the drawing in it (the rest is black).
+  static const art = Rect.fromLTRB(820, 110, 2400, 1170);
+
+  /// Opacity of the brightest lines.
+  static const opacity = .32;
+
+  /// The drawing never gets shorter than this (when the gap above the box
+  /// is smaller, it is cut by the soft fade instead of shrinking).
+  static const minHeight = 150.0;
+
+  /// The room the scene may use, and where the drawing goes, in an area of
+  /// [size] with the title bar [caption] high and the box's top at [field].
+  static (Rect, Rect) placeIn(Size size, double caption, double field) {
+    final side = kPcFavoritesWidth + kPcFavoritesRight + 24;
+    final room = Rect.fromLTRB(side, caption + 4, size.width - side, field - 6);
+    if (room.width <= 0 || room.height <= 0) return (room, Rect.zero);
+    // Larger than the gap (uniform scale): its top stays at the top of the
+    // room, and the lower part (table and chair) and the outer arcs fade
+    // out at the room's edges instead of it shrinking.
+    var h = math.max(room.height * 1.12, minHeight);
+    var w = h * art.width / art.height;
+    if (w * .62 > room.width) {
+      w = room.width / .62;
+      h = w * art.height / art.width;
+    }
+    return (
+      room,
+      Rect.fromLTWH(room.center.dx - w / 2, room.top, w, h)
+    );
+  }
+
+  /// Black to see-through, lines in [accent]: colour fixed to the accent,
+  /// opacity from the picture's brightness.
+  static ColorFilter tint(Color accent) {
+    // A little extra gain, so the thin lines' glow reads.
+    const g = 1.4 * opacity;
+    return ColorFilter.matrix(<double>[
+      0, 0, 0, 0, accent.red.toDouble(), //
+      0, 0, 0, 0, accent.green.toDouble(),
+      0, 0, 0, 0, accent.blue.toDouble(),
+      .2126 * g, .7152 * g, .0722 * g, 0, 0,
+    ]);
+  }
+
+  /// A smooth fade from nothing to full over [share] of each end.
+  static Gradient _fade(Alignment a, Alignment b, double share,
+      [double? endShare]) {
+    const n = 16;
+    final stops = <double>[], colours = <Color>[];
+    for (var i = 0; i <= n; i++) {
+      final t = i / n;
+      final v = Curves.easeInOut.transform(t);
+      stops.add(t * share);
+      colours.add(Colors.white.withOpacity(v));
+    }
+    for (var i = n; i >= 0; i--) {
+      final t = i / n;
+      stops.add(1 - t * (endShare ?? share));
+      colours.add(Colors.white.withOpacity(Curves.easeInOut.transform(t)));
+    }
+    return LinearGradient(begin: a, end: b, colors: colours, stops: stops);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ValueListenableBuilder<double?>(
+        valueListenable: fieldTop,
+        builder: (context, field, _) => LayoutBuilder(builder: (context, c) {
+          if (field == null) return const SizedBox.expand();
+          final (room, draw) = placeIn(c.biggest, captionHeight, field);
+          if (draw.isEmpty) return const SizedBox.expand();
+          // The visible part: the drawing, within the room.
+          final shown = draw.intersect(room);
+          final k = draw.width / art.width;
+          final full = Rect.fromLTWH(
+              draw.left - art.left * k - shown.left,
+              draw.top - art.top * k - shown.top,
+              pictureSize.width * k,
+              pictureSize.height * k);
+          return Stack(children: [
+            Positioned.fromRect(
+              rect: shown,
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (r) =>
+                    _fade(Alignment.topCenter, Alignment.bottomCenter, .10,
+                            .22)
+                        .createShader(r),
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (r) =>
+                      _fade(Alignment.centerLeft, Alignment.centerRight, .26)
+                          .createShader(r),
+                  child: ClipRect(
+                    child: Stack(clipBehavior: Clip.hardEdge, children: [
+                      Positioned.fromRect(
+                        rect: full,
+                        child: ColorFiltered(
+                          colorFilter: tint(PcColors.accent),
+                          child: Image.asset(asset,
+                              fit: BoxFit.fill,
+                              filterQuality: FilterQuality.high),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ]);
+        }),
       ),
     );
   }
+}
+
+
+/// Build 39: the stick's footer, "To reach this PC remotely, install PC
+/// Always.", with "install PC Always" as a link that starts the installer
+/// (as "Click to upgrade" does).
+class PcInstallNote extends StatefulWidget {
+  const PcInstallNote({Key? key}) : super(key: key);
+
+  @override
+  State<PcInstallNote> createState() => _PcInstallNoteState();
+}
+
+class _PcInstallNoteState extends State<PcInstallNote> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final base =
+        TextStyle(fontFamily: kPcUiFont, fontSize: 13, color: PcColors.soft);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Text(kPcPortableNoteLead, style: base),
+      MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: () => bind.mainGotoInstall(),
+          child: Text(kPcPortableNoteLink,
+              style: base.copyWith(
+                  color: _hover
+                      ? Color.lerp(PcColors.accent, Colors.white, .25)
+                      : PcColors.accent,
+                  fontWeight: FontWeight.w600,
+                  decoration: TextDecoration.underline,
+                  decorationColor: PcColors.accent.withOpacity(.6))),
+        ),
+      ),
+      Text('.', style: base),
+    ]);
+  }
+}
+
+/// Build 39: the key cut-out's pixel work, run off the screen thread (on a
+/// slow PC or a stick it froze the window for a second or two at start-up,
+/// which made the welcome splash look rushed). [a]: the picture's pixels,
+/// its width, the cut-out's width, height and offset, and the tight and
+/// edge masks. Returns the key layer and the own-colours layer.
+List<Uint8List> _pcCutOut(List<Object> a) {
+  final px = ByteData.sublistView(a[0] as Uint8List);
+  final pw = a[1] as int, w = a[2] as int, h = a[3] as int;
+  final x0 = a[4] as int, y0 = a[5] as int;
+  final tight = ByteData.sublistView(a[6] as Uint8List);
+  final edge = ByteData.sublistView(a[7] as Uint8List);
+  const latticeShift = _PcHexArt.latticeShift;
+    final key = Uint8List(w * h * 4);
+    final own = Uint8List(w * h * 4);
+    double clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
+    // Near the outline (both sides): how much a pixel is hexagon line.
+    // Drawn at the key's brightness such bits showed as bright specks,
+    // strokes and brackets on its edge. Lines are violet with little green
+    // and less red than blue (measured: 93,41,123 to 30,0,61); the key's
+    // rim is grey and the ribbons pink, with more red and green.
+    double lineAt(int x, int y) {
+      if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+      if (edge.getUint8((y * w + x) * 4 + 3) == 0) return 0;
+      final i = ((y + y0) * pw + x + x0) * 4;
+      final r = px.getUint8(i), g = px.getUint8(i + 1), b = px.getUint8(i + 2);
+      return g < 110 && r < b * .8 ? clamp01((b - g * 1.4 - 10) / 30) : 0.0;
+    }
+
+    // Build 38: how much a pixel is plain pattern, by comparing it with
+    // the same place one lattice shift along (pure hexagons there): 1
+    // where they match (a bit of hexagon line or empty cell caught on the
+    // key's edge or round a ribbon), 0 where the key or a ribbon makes it
+    // differ. Such bits are left out of the key, so the pattern under it
+    // draws them at its own brightness (they showed as bright stubs and
+    // specks along the edges and the rings).
+    final sx = PcHexBackground.pictureSize.width.toInt();
+    final shift = latticeShift.dx.toInt();
+    double patternAt(int gx, int gy, int r, int g, int b) {
+      final rx = gx + shift;
+      if (rx >= sx) return 0;
+      final j = (gy * pw + rx) * 4;
+      final d = math.max((r - px.getUint8(j)).abs(),
+          math.max((g - px.getUint8(j + 1)).abs(), (b - px.getUint8(j + 2)).abs()));
+      return clamp01(1 - (d - 20) / 30);
+    }
+
+
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final i = ((y + y0) * pw + x + x0) * 4;
+        final r = px.getUint8(i),
+            g = px.getUint8(i + 1),
+            b = px.getUint8(i + 2);
+        final o = (y * w + x) * 4;
+        final gx = x + x0, gy = y + y0;
+        // The key: inside the outline (tight around the plug), plus the
+        // sparkles' bright cores (the hexagon lines are much less green).
+        final ta = tight.getUint8(o + 3) / 255;
+        // Build 38: the tight outline all round (the widened one drew
+        // the hexagon lines and ribbon glow just outside the key at the
+        // key's brightness: a ragged second edge). Outside it, the lines
+        // come only from the pattern, evenly; the ribbons' bright cores
+        // stay through [spark].
+        var inKey = ta;
+        // Just outside the outline, the widened cut-out caught bits of
+        // hexagon line (strong purple, little green): left out, so they
+        // don't show brighter than the lines next to them.
+        // Near the outline (both sides), bits of hexagon line are left out
+        // of the key: drawn at the key's brightness they showed as bright
+        // specks, strokes and brackets along its edge. The lines there are
+        // drawn with the rest of the pattern instead.
+        // Bits of hexagon line on the key's rim (see [lineAt]): drawn at
+        // about the pattern's own brightness rather than the key's (so no
+        // bright speck, and no dark notch where they were cut out).
+        inKey *= 1 -
+            lineAt(x, y) *
+                (1 - PcHexBackground.linesGain / PcHexBackground.keyGain);
+        final kr = r, kg = g, kb = b;
+        var spark = gy < 980 ? clamp01((g - 95) / 70) : 0.0;
+        // Plain pattern on the edge and round the ribbons: left out.
+        final onEdge = edge.getUint8(o + 3) > 0;
+        if ((onEdge && inKey > 0) || spark > 0) {
+          final bg = patternAt(gx, gy, r, g, b);
+          if (onEdge) inKey *= 1 - bg;
+          // On the outline's own feathered rim (not the key's face),
+          // hexagon line is left out entirely.
+          if (onEdge && ta < .99) inKey *= 1 - lineAt(x, y);
+          spark *= 1 - bg;
+        }
+        // Own colours: the orange contacts and the white label.
+        final rf = r / 255, gf = g / 255, bf = b / 255;
+        final mx = math.max(rf, math.max(gf, bf)),
+            mn = math.min(rf, math.min(gf, bf));
+        var oa = 0.0;
+        if (rf > gf && gf > bf && mx > .15 && y + y0 > 880) {
+          final hue = 60 * (gf - bf) / (mx - mn + 1e-6);
+          if (hue > 15 && hue < 60 && (mx - mn) / mx > .45) {
+            oa = clamp01((mx - .12) / .35);
+          }
+        }
+        // Under the contacts' soft edges the key is left out, so they get
+        // no light purple rim from the tinted key.
+        // The contacts' darker orange rims: kept in their own colour
+        // too, and the key left out under them (tinted, they became a
+        // light purple fringe).
+        final rim = gy > 880 && inKey > 0 ? clamp01((r - b - 15) / 50) : 0.0;
+        oa = math.max(oa, rim);
+        final ka = math.max(inKey, spark) * (gy > 880 ? 1 - oa : 1);
+        if (ka > 0) {
+          key[o] = kr;
+          key[o + 1] = kg;
+          key[o + 2] = kb;
+          key[o + 3] = (ka * 255).round();
+        }
+        if (gx > 340 && gx < 620 && gy > 490 && gy < 900 && mx - mn < .09) {
+          oa = math.max(oa, clamp01((mn - .25) / .45));
+        }
+        if (oa > 0) {
+          own[o] = r;
+          own[o + 1] = g;
+          own[o + 2] = b;
+          own[o + 3] = (oa * 255).round();
+        }
+      }
+    }
+    // Build 38: stray specks. Outside the outline, every small patch
+    // of the key layer that stands on its own (bits of hexagon line or
+    // glow caught on the key's edge, under [maxSpeck] picture pixels) is
+    // left out; the rings, long and joined up, stay whole.
+    {
+      const maxSpeck = 140;
+      bool cand(int i) =>
+          key[i * 4 + 3] >= 20 && tight.getUint8(i * 4 + 3) < 230;
+      final seen = Uint8List(w * h);
+      final stack = <int>[], blob = <int>[];
+      for (var start = 0; start < w * h; start++) {
+        if (seen[start] != 0 || !cand(start)) continue;
+        stack
+          ..clear()
+          ..add(start);
+        blob.clear();
+        seen[start] = 1;
+        while (stack.isNotEmpty) {
+          final i = stack.removeLast();
+          blob.add(i);
+          final x = i % w, y = i ~/ w;
+          for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+              final nx = x + dx, ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+              final j = ny * w + nx;
+              if (seen[j] == 0 && cand(j)) {
+                seen[j] = 1;
+                stack.add(j);
+              }
+            }
+          }
+        }
+        if (blob.length <= maxSpeck) {
+          for (final i in blob) {
+            key[i * 4 + 3] = 0;
+          }
+        }
+      }
+    }
+
+  return [key, own];
 }

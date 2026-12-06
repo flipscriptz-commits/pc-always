@@ -1,5 +1,5 @@
-import 'dart:math' as math;
 import 'dart:async';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:io';
 import 'dart:convert';
 
@@ -122,8 +122,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   Future<void> _checkPcPin() async {
     if (_pinLater) return;
+    // Build 39: a stopped service ("unknown") changes nothing here; only a
+    // clear answer opens or closes the screen (it closes by itself when the
+    // service says a PIN is set, e.g. once it is back).
+    if (pcIsPortable()) return;
     final need = await pcNeedsPin();
-    if (!_pinLater) _needPin.value = need;
+    if (_pinLater) return;
+    if (need) {
+      _needPin.value = true;
+    } else if (_needPin.value && await pcPinState() == 'Y') {
+      _needPin.value = false;
+    }
   }
 
   /// USB stick: nothing shows until the stick's Passcode is entered (or
@@ -204,11 +213,59 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// minimum size.
   final GlobalKey _pcFavoritesKey = GlobalKey();
   final GlobalKey _pcLongestStatusKey = GlobalKey();
+  final GlobalKey _pcOwnCodeKey = GlobalKey();
+  Size _pcLastOwnCode = Size.zero;
+  final GlobalKey _pcBgKey = GlobalKey();
+  final GlobalKey _pcStatusKey = GlobalKey();
+  final GlobalKey _pcSceneKey = GlobalKey();
+
+  /// Tells the scene where the code field's top is (it sits above it).
+  void _pcTellSceneField() {
+    final g = _pcSceneKey.currentContext?.findRenderObject();
+    final col = pcHomeColumnKey.currentContext?.findRenderObject();
+    double? top;
+    if (g is RenderBox && col is RenderBox && g.attached && col.attached) {
+      top = g.globalToLocal(col.localToGlobal(Offset.zero)).dy;
+    }
+    if (PcSceneBackdrop.fieldTop.value != top) {
+      PcSceneBackdrop.fieldTop.value = top;
+    }
+  }
+
+  /// Tells the background where the favourites column and "Your code" are
+  /// (its right band is dimmed behind them). Only those showing.
+  void _pcTellBackgroundRoom() {
+    RenderBox? box(GlobalKey k) {
+      final ro = k.currentContext?.findRenderObject();
+      return ro is RenderBox && ro.hasSize && ro.attached ? ro : null;
+    }
+
+    final bg = box(_pcBgKey);
+    final clear = <Rect>[];
+    if (bg != null) {
+      for (final b in [
+        box(_pcFavoritesKey),
+        box(_pcOwnCodeKey),
+        box(_pcStatusKey)
+      ]) {
+        if (b == null) continue;
+        final tl = bg.globalToLocal(b.localToGlobal(Offset.zero));
+        final br = bg.globalToLocal(
+            b.localToGlobal(b.size.bottomRight(Offset.zero)));
+        clear.add(Rect.fromPoints(tl, br));
+      }
+    }
+    if (!listEquals(PcHexBackground.rightClear.value, clear)) {
+      PcHexBackground.rightClear.value = clear;
+    }
+  }
 
   /// After each layout: the smallest window where everything keeps its place,
   /// from the sizes the widgets were really laid out at.
   void _pcMeasureMinSize() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pcTellBackgroundRoom();
+      _pcTellSceneField();
       Size? sizeOf(GlobalKey k) {
         final ro = k.currentContext?.findRenderObject();
         return ro is RenderBox && ro.hasSize ? ro.size : null;
@@ -218,6 +275,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       final status = sizeOf(_pcLongestStatusKey);
       if (column == null || status == null) return;
       final fav = sizeOf(_pcFavoritesKey);
+      final own = sizeOf(_pcOwnCodeKey);
       pcSetMainMinSize(
           'home',
           pcHomeMinBody(
@@ -230,8 +288,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             // it: keep the last size then.
             favorites: fav ?? _pcLastFavorites,
             status: status,
+            ownCode: own ?? _pcLastOwnCode,
           ));
       if (fav != null) _pcLastFavorites = fav;
+      if (own != null) _pcLastOwnCode = own;
     });
   }
 
@@ -257,10 +317,26 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// PC Always home: logo + slogan and settings gear on top, code field and
   /// Connect centred, status in the bottom-left corner, a very subtle glow behind.
   Widget buildPcAlwaysHome(BuildContext context) {
-    return Container(
-      color: PcColors.bg,
-      child: LayoutBuilder(
-        builder: (context, outer) => buildPcFullHome(context, outer),
+    // Build 38: every tooltip on the home screen appears at once.
+    return TooltipTheme(
+      data: TooltipTheme.of(context).copyWith(waitDuration: Duration.zero),
+      child: Container(
+        color: PcColors.bg,
+        child: Stack(fit: StackFit.expand, children: [
+          LayoutBuilder(
+            builder: (context, outer) => buildPcFullHome(context, outer),
+          ),
+          // The welcome splash, over everything below the title bar (the
+          // Passcode and PIN screens too); the window can still be moved
+          // and closed.
+          ValueListenableBuilder<bool>(
+            valueListenable: pcWelcomeNow,
+            builder: (context, show, _) => show
+                ? const Positioned.fill(
+                    top: kPcCaptionHeight, child: PcWelcomeSplash())
+                : const SizedBox.shrink(),
+          ),
+        ]),
       ),
     );
   }
@@ -278,7 +354,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         // children when hidden, which would otherwise shrink the stack to 0x0.
         fit: StackFit.expand,
         children: [
-          const Positioned.fill(child: PcNetworkBackground()),
+          // Build 38: the hexagon picture, tinted to the skin, from just
+          // below the title bar (so the key at its top-left is never under it).
+          Positioned(
+              left: 0,
+              right: 0,
+              top: kPcCaptionHeight / scale,
+              bottom: 0,
+              child: PcHexBackground(key: _pcBgKey)),
+          // Build 38: the line-art scene above the code box.
+          Positioned.fill(
+              child: PcSceneBackdrop(
+                  key: _pcSceneKey, captionHeight: kPcCaptionHeight / scale)),
           const Positioned.fill(child: PcWindowDragArea()),
           Positioned(
               left: 0,
@@ -293,29 +380,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               top: 0,
               height: kPcCaptionHeight / scale,
               child: const PcTitleBarBackground()),
-          // The key art, left of the code field and the install card (not
-          // behind the PC list); kept above the status bar and the tiles.
-          Obx(() => _showPeers.value
-              ? const SizedBox.shrink()
-              : const Positioned.fill(
-                  child: PcKeyArt(top: kPcArtTop, bottom: kPcArtBottom))),
-          // A faint beam from under the title bar down to the code field.
-          Positioned(
-              left: 0,
-              right: 0,
-              top: kPcCaptionHeight / scale,
-              height: math.max(
-                  0, constraints.maxHeight / 2 - 60 - kPcCaptionHeight / scale),
-              child: const PcLightBeam()),
-          // Ambient glow, centred just above the code field.
-          Positioned.fill(
-            child: Center(
-              child: Transform.translate(
-                offset: const Offset(0, -70),
-                child: const PcAmbientGlow(),
-              ),
-            ),
-          ),
+          // (Build 38: the faint beam and glow above the code field were
+          // dropped; the background is plain there.)
           Positioned.fill(
             child: ConnectionPage(
               key: _pcConnectionKey,
@@ -330,10 +396,17 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               left: 0, right: 0, top: 0, child: buildPcHeader(context, scale)),
           Obx(() => _showPeers.value
               ? const SizedBox.shrink()
-              : const Positioned(
+              : Positioned(
                   left: kPcStatusLeft,
                   bottom: kPcStatusBottom,
-                  child: PcStatusCorner())),
+                  child: PcStatusCorner(key: _pcStatusKey))),
+          // "Your code" (or the stick's note) in the bottom-right corner.
+          Obx(() => _showPeers.value
+              ? const SizedBox.shrink()
+              : Positioned(
+                  right: kPcOwnCodeRight,
+                  bottom: kPcOwnCodeBottom,
+                  child: PcOwnCode(key: _pcOwnCodeKey))),
           // Never shown: the longest status line, measured for the minimum
           // window size.
           Positioned(
@@ -396,13 +469,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               height: gear / scale,
               child: FittedBox(
                 child: Obx(() => PcGearButton(
-                  onSettings: DesktopTabPage.onAddSetting,
-                  onRecent: () => _showPeers.value = true,
-                  onShare: pcIsPortable() ? null : () => showPcShareDialog(context),
-                  onHelp: () => _showHelp.value = true,
-                  onOpen: () => _showMenu.value = true,
-                  open: _showMenu.value,
-                )),
+                      onSettings: DesktopTabPage.onAddSetting,
+                      onRecent: () => _showPeers.value = true,
+                      onShare: pcIsPortable()
+                          ? null
+                          : () => showPcShareDialog(context),
+                      onHelp: () => _showHelp.value = true,
+                      onOpen: () => _showMenu.value = true,
+                      open: _showMenu.value,
+                    )),
               ),
             ),
         ],
@@ -956,7 +1031,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               exit(0);
             }
           },
-          child: Text(quitButtonText.isEmpty ? translate('Quit') : quitButtonText),
+          child:
+              Text(quitButtonText.isEmpty ? translate('Quit') : quitButtonText),
         ),
       ).marginAll(14);
     }
@@ -997,7 +1073,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           'Install'
         );
       } else if (content == 'Your installation is lower version.') {
-        (t, x, b) = ('', 'An older version of PC Always is installed.', 'Update');
+        (t, x, b) =
+            ('', 'An older version of PC Always is installed.', 'Update');
       } else if (btnText == 'Update' || btnText == 'Download') {
         (t, x, b) = ('', 'A newer version is available.', btnText);
       }
@@ -1136,18 +1213,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     _roomWorkers.add(ever<bool>(_showMenu, (open) {
       if (open) _pcCheckIncoming();
     }));
-    // First launch: the welcome, once the stick and PIN screens are done.
-    void welcome(_) {
-      if (_stickLocked.value || _needPin.value || !mounted) return;
-      Future.delayed(const Duration(milliseconds: 600), () {
-        if (mounted && !_stickLocked.value && !_needPin.value) {
-          pcMaybeShowWelcome(context);
-        }
-      });
-    }
-    _roomWorkers.add(ever<bool>(_stickLocked, welcome));
-    _roomWorkers.add(ever<bool>(_needPin, welcome));
-    WidgetsBinding.instance.addPostFrameCallback(welcome);
     _updateTimer = periodic_immediate(const Duration(seconds: 1), () async {
       if (_showMenu.value) _pcCheckIncoming();
       if (_pinCheckTick++ % 3 == 0) {
@@ -1202,6 +1267,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       }
     });
     Get.put<RxBool>(svcStopped, tag: 'stop-service');
+    // Build 39: restart the status corner's "Connecting…" grace whenever the
+    // service comes back (corner Start or Settings Stop/Start alike).
+    void noteService(_) => pcNoteServiceDown(svcStopped.value ||
+        stateGlobal.svcStatus.value == SvcStatus.notReady);
+    _roomWorkers.add(ever<bool>(svcStopped, noteService));
+    _roomWorkers.add(ever<SvcStatus>(stateGlobal.svcStatus, noteService));
     rustDeskWinManager.registerActiveWindowListener(onActiveWindowChanged);
 
     screenToMap(window_size.Screen screen) => {
@@ -1222,7 +1293,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
     bool isChattyMethod(String methodName) {
       switch (methodName) {
-        case kWindowBumpMouse: return true;
+        case kWindowBumpMouse:
+          return true;
       }
 
       return false;
@@ -1231,7 +1303,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     rustDeskWinManager.setMethodHandler((call, fromWindowId) async {
       if (!isChattyMethod(call.method)) {
         debugPrint(
-          "[Main] call ${call.method} with args ${call.arguments} from window $fromWindowId");
+            "[Main] call ${call.method} with args ${call.arguments} from window $fromWindowId");
       }
       if (call.method == kWindowMainWindowOnTop) {
         windowOnTop(null);
@@ -1244,6 +1316,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         reloadCurrentWindow();
       } else if (call.method == kPcWindowEventSessionSecure) {
         pcOnSessionSecure(call.arguments);
+
       } else if (call.method == kWindowEventShow) {
         await rustDeskWinManager.registerActiveWindow(call.arguments["id"]);
       } else if (call.method == kWindowEventHide) {
@@ -1262,9 +1335,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           loginMethod: call.arguments['loginMethod'] ?? '',
         );
       } else if (call.method == kWindowBumpMouse) {
-        return RdPlatformChannel.instance.bumpMouse(
-          dx: call.arguments['dx'],
-          dy: call.arguments['dy']);
+        return RdPlatformChannel.instance
+            .bumpMouse(dx: call.arguments['dx'], dy: call.arguments['dy']);
       } else if (call.method == kWindowEventMoveTabToNewWindow) {
         final args = call.arguments.split(',');
         int? windowId;
@@ -1546,8 +1618,8 @@ void setPasswordDialog({VoidCallback? notEmptyCallback}) async {
             }
             close();
           },
-          buttonStyle: ButtonStyle(
-              backgroundColor: WidgetStatePropertyAll(Colors.red)),
+          buttonStyle:
+              ButtonStyle(backgroundColor: WidgetStatePropertyAll(Colors.red)),
         );
         final okButton = dialogButton(
           "OK",

@@ -1,128 +1,327 @@
-// PC Always: a short welcome, shown once: two lines on the PC code and the
-// PIN. Got it, Esc or a click outside closes it.
+// PC Always: the welcome splash (build 39, replacing build 38's fade-in).
+// The PC Always logo zooms in toward the viewer, holds a moment, then
+// crumbles into pieces that fall away and fade, revealing the home screen
+// (about 2.6 s). A click or any key skips it. Plain Flutter painting: the
+// logo is drawn once into a picture, then drawn again as pieces.
 //
-// Where "shown once" is kept: the "pca-welcome-shown" local option, in the
-// app's own settings. On a USB stick (portable copy) those settings are on
-// the stick (PCAlways-app\PCAlways-data\config), so every new stick shows
-// it once, whatever PC it runs on. On an installed PC they are in
-// %APPDATA%\PCAlways\config, and it shows on that PC's first launch only
-// (no saved window yet), so an update does not show it to existing users.
-// Debug builds: --show-welcome forces it.
+// Its clock starts only once the home background is ready (that work now
+// runs off the screen thread too), so no part of it runs while the window
+// is busy: build 38's went by too fast on a stick because its first second
+// or two ran while the screen was frozen.
+//
+// When (decided once at start-up, before the first frame):
+// - A fresh EXE install: the installer sets "pca-splash-pending" (only on a
+//   fresh install, never on an upgrade). The first start after it plays the
+//   splash, including "Open PC Always when done", and clears the mark as
+//   the splash STARTS, so a crash mid-splash can't replay it every launch.
+//   Uninstall then reinstall is a fresh install again, so it plays again.
+// - An MSI install (no installer page): once, if PC Always never ran here
+//   for this user (no saved home window, "pca-welcome-shown" not set).
+// - A USB stick (the portable zip): once per stick, on any PC. The stick
+//   keeps its own settings, and the "shown" flag holds the stick app's file
+//   date, so a stick made from a new zip shows it again.
+// - Debug builds: --show-welcome replays it.
+//
+// Build 40: the logo is the wordmark from res/logo-header.svg (its "PC" and
+// "Always" lettering only, white and yellow), rendered from
+// assets/pc_splash_logo.svg, and never wider than fits in the window.
+
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_room.dart'
+    show kPcSplashPendingKey;
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
-/// Set at start-up: this PC has no saved home window yet (first launch).
-bool pcFirstLaunchNow = false;
-
-/// Debug builds only: started with --show-welcome.
-bool pcForceWelcome = false;
-
 const _kShownKey = 'pca-welcome-shown';
 
-/// Shows the welcome if this is the first launch and it was not shown yet.
-Future<void> pcMaybeShowWelcome(BuildContext context) async {
-  final force = pcForceWelcome;
-  pcForceWelcome = false;
-  if (!force) {
-    if (bind.mainGetLocalOption(key: _kShownKey) == 'Y') return;
-    // A stick: once per stick. A PC: on its first launch only.
-    if (!pcIsPortable() && !pcFirstLaunchNow) return;
-  }
-  pcFirstLaunchNow = false;
-  await bind.mainSetLocalOption(key: _kShownKey, value: 'Y');
-  if (!context.mounted) return;
-  await showDialog(
-    context: context,
-    barrierColor: Colors.black.withOpacity(.6),
-    builder: (context) => const _PcWelcome(),
-  );
+/// Whether the welcome shows on this launch; set by [pcDecideWelcome].
+final pcWelcomeNow = ValueNotifier<bool>(false);
+
+/// Build 40: the splash logo (from res/logo-header.svg).
+const kPcSplashLogoAsset = 'assets/pc_splash_logo.svg';
+
+/// The logo's width at full zoom, before the fit cap.
+const kPcSplashLogoWidth = 420.0;
+
+/// The logo's width in a window [maxWidth] wide: [kPcSplashLogoWidth], but
+/// never wider than fits inside the window at the splash's largest zoom.
+double pcSplashLogoWidth(double maxWidth) {
+  const margin = 24.0, pad = 12.0;
+  final fit = (maxWidth - 2 * margin) / PcWelcomeSplash.maxZoom - 2 * pad;
+  return math.max(0.0, math.min(kPcSplashLogoWidth, fit));
 }
 
-class _PcWelcome extends StatelessWidget {
-  const _PcWelcome();
+/// The stick app's own stamp: its file date (kept when the zip is unpacked
+/// or the stick is copied).
+String _stickStamp() {
+  try {
+    return File(Platform.resolvedExecutable)
+        .lastModifiedSync()
+        .toUtc()
+        .toIso8601String();
+  } catch (_) {
+    return 'Y';
+  }
+}
 
-  Widget _line(IconData icon, String bold, String text) {
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: const EdgeInsets.only(top: 1),
-        child: Icon(icon, size: 18, color: PcColors.accent),
-      ),
-      const SizedBox(width: 10),
-      Expanded(
-        child: Text.rich(
-          TextSpan(children: [
-            TextSpan(
-                text: '$bold ',
-                style: TextStyle(
-                    fontWeight: FontWeight.w700, color: PcColors.strong)),
-            TextSpan(text: text),
-          ]),
-          style: TextStyle(
-              fontFamily: kPcUiFont,
-              fontSize: 13.5,
-              height: 1.45,
-              color: PcColors.text),
-        ),
-      ),
-    ]);
+/// Decides whether the welcome shows now, and if so clears the installer's
+/// mark / sets the "shown" flag at once (as it starts, not when it ends).
+/// [noSavedWindow]: this PC has no saved home window (never ran PC Always).
+bool pcDecideWelcome({required bool noSavedWindow, required bool force}) {
+  var show = force;
+  try {
+    final shown = bind.mainGetLocalOption(key: _kShownKey);
+    if (pcIsPortable()) {
+      final value = _stickStamp();
+      show = show || shown != value;
+      if (show) bind.mainSetLocalOption(key: _kShownKey, value: value);
+    } else {
+      final pending = bind.mainGetLocalOption(key: kPcSplashPendingKey) == 'Y';
+      show = show || pending || (noSavedWindow && shown != 'Y');
+      if (pending) bind.mainSetLocalOption(key: kPcSplashPendingKey, value: '');
+      if (show) bind.mainSetLocalOption(key: _kShownKey, value: 'Y');
+    }
+  } catch (_) {}
+  pcWelcomeNow.value = show;
+  return show;
+}
+
+/// The splash, laid over the whole home window body while [pcWelcomeNow]
+/// is true.
+class PcWelcomeSplash extends StatefulWidget {
+  const PcWelcomeSplash({Key? key, this.onDone, this.debugValue})
+      : super(key: key);
+
+  final VoidCallback? onDone;
+
+  /// Tests and previews: a fixed point of the animation (0..1), no clock.
+  final double? debugValue;
+
+  /// The whole animation.
+  static const total = Duration(milliseconds: 2600);
+
+  /// Phases, as shares of [total]: zoom in, hold, crumble.
+  static const zoomEnd = .34, holdEnd = .52;
+
+  /// The logo's largest zoom (end of the hold).
+  static const maxZoom = 1.3;
+
+  @override
+  State<PcWelcomeSplash> createState() => _PcWelcomeSplashState();
+}
+
+class _PcWelcomeSplashState extends State<PcWelcomeSplash>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: PcWelcomeSplash.total);
+  final _logoKey = GlobalKey();
+  ui.Image? _logo;
+  bool _started = false;
+  bool _done = false;
+  bool _grabbing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+    _c.addStatusListener((s) {
+      if (s == AnimationStatus.completed) _finish();
+    });
+    if (widget.debugValue != null) {
+      _c.value = widget.debugValue!;
+      return;
+    }
+    // Start once the background is ready and two frames have gone by.
+    PcHexBackground.ready().whenComplete(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _done) return;
+          setState(() => _started = true);
+          _c.forward();
+        });
+      });
+    });
   }
 
   @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _logo?.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  /// Any key skips it; the key goes no further.
+  bool _onKey(KeyEvent e) {
+    if (e is KeyDownEvent) _skip();
+    return true;
+  }
+
+  void _skip() {
+    if (!mounted || _done) return;
+    _c.stop();
+    _finish();
+  }
+
+  void _finish() {
+    if (_done) return;
+    _done = true;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    pcWelcomeNow.value = false;
+    widget.onDone?.call();
+  }
+
+  /// The logo as a picture, for the pieces (taken once, as the hold ends).
+  Future<void> _grab() async {
+    if (_logo != null) return;
+    final b = _logoKey.currentContext?.findRenderObject();
+    if (b is! RenderRepaintBoundary || _grabbing) return;
+    _grabbing = true;
+    final dpr = MediaQuery.of(context).devicePixelRatio;
+    final ui.Image img;
+    try {
+      img = await b.toImage(pixelRatio: dpr);
+    } catch (_) {
+      _grabbing = false;
+      return;
+    }
+    if (!mounted) {
+      img.dispose();
+      return;
+    }
+    setState(() => _logo = img);
+  }
+
+  static double _ramp(double t, double a, double b) =>
+      ((t - a) / (b - a)).clamp(0.0, 1.0).toDouble();
+
+  @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: PcColors.bg,
-      shape: RoundedRectangleBorder(
-          side: BorderSide(color: PcColors.edge),
-          borderRadius: BorderRadius.circular(16)),
-      child: SizedBox(
-        width: 400,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 22, 24, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Welcome to PC Always',
-                  style: TextStyle(
-                      fontFamily: kPcBrandFont,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                      color: PcColors.strong)),
-              const SizedBox(height: 14),
-              _line(Icons.link_rounded, 'PC code:',
-                  'each PC has one. Type the code of the PC you want to reach, then click Connect.'),
-              const SizedBox(height: 10),
-              _line(Icons.pin_outlined, 'PIN:',
-                  'the first time you connect to your PC, enter its PC PIN. Keep it private.'),
-              const SizedBox(height: 18),
-              Align(
-                alignment: Alignment.centerRight,
-                child: SizedBox(
-                  height: 40,
-                  child: ElevatedButton(
-                    autofocus: true,
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: PcColors.accent,
-                      foregroundColor: PcColors.ink,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 22),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      textStyle: const TextStyle(
-                          fontFamily: kPcUiFont, fontWeight: FontWeight.w700),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _skip,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) {
+          final t = _c.value;
+          const zoomEnd = PcWelcomeSplash.zoomEnd,
+              holdEnd = PcWelcomeSplash.holdEnd;
+          // Zoom in toward the viewer: small and far to large and near.
+          final zoom = Curves.easeOutCubic.transform(_ramp(t, 0, zoomEnd));
+          final hold = _ramp(t, zoomEnd, holdEnd);
+          final scale = .35 + .9 * zoom + .05 * hold;
+          final fadeIn = _ramp(t, 0, zoomEnd * .55);
+          final crumble = _ramp(t, holdEnd, 1);
+          if (t >= holdEnd - .03 && _logo == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _grab());
+          }
+          // The dark cover lifts as the pieces fall, showing the home
+          // screen underneath.
+          final cover = (_started || widget.debugValue != null)
+              ? 1 - Curves.easeIn.transform(_ramp(t, holdEnd + .08, 1))
+              : 1.0;
+          final pieces = crumble > 0 && _logo != null;
+          return Stack(fit: StackFit.expand, children: [
+            Opacity(
+              opacity: cover,
+              child: Container(
+                color: Color.lerp(PcSkin.current.bg, Colors.black, .35),
+              ),
+            ),
+            Center(
+              child: Transform.scale(
+                scale: scale,
+                child: Opacity(
+                  opacity: pieces ? 0 : fadeIn,
+                  child: RepaintBoundary(
+                    key: _logoKey,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: SvgPicture.asset(kPcSplashLogoAsset,
+                          width: pcSplashLogoWidth(
+                              MediaQuery.of(context).size.width)),
                     ),
-                    child: const Text('Got it'),
                   ),
                 ),
               ),
-            ],
-          ),
-        ),
+            ),
+            if (pieces)
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _PcCrumblePainter(
+                      _logo!,
+                      scale / MediaQuery.of(context).devicePixelRatio,
+                      Curves.easeIn.transform(crumble)),
+                ),
+              ),
+          ]);
+        },
       ),
     );
   }
+}
+
+/// The logo breaking into pieces: a grid of small tiles, each falling with
+/// its own drift and spin and fading out; the pieces nearer the middle let
+/// go a little later.
+class _PcCrumblePainter extends CustomPainter {
+  _PcCrumblePainter(this.logo, this.scale, this.t);
+  final ui.Image logo;
+  final double scale;
+  final double t;
+
+  static const cols = 26, rows = 9;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = logo.width.toDouble(), h = logo.height.toDouble();
+    final dw = w * scale, dh = h * scale;
+    final origin = Offset((size.width - dw) / 2, (size.height - dh) / 2);
+    final cw = w / cols, ch = h / rows;
+    final paint = Paint()..filterQuality = FilterQuality.medium;
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        final seed = r * 131 + c * 17;
+        final rnd = math.Random(seed);
+        // Outer pieces go first.
+        final fromMid = ((c + .5) / cols - .5).abs() * 2;
+        final delay = (1 - fromMid) * .35 + rnd.nextDouble() * .15;
+        final p = ((t - delay) / (1 - delay)).clamp(0.0, 1.0);
+        if (p >= 1) continue;
+        final src = Rect.fromLTWH(c * cw, r * ch, cw, ch);
+        final home = origin + Offset(c * cw * scale, r * ch * scale);
+        final drift = (rnd.nextDouble() - .5) * 160 + ((c + .5) / cols - .5) * 120;
+        final fall = p * p * (size.height * .55 + rnd.nextDouble() * 120);
+        final spin = (rnd.nextDouble() - .5) * 4 * p;
+        final shrink = 1 - .5 * p;
+        paint.color = Color.fromRGBO(255, 255, 255, (1 - p) * (1 - p));
+        canvas.save();
+        canvas.translate(home.dx + cw * scale / 2 + drift * p,
+            home.dy + ch * scale / 2 + fall);
+        canvas.rotate(spin);
+        canvas.scale(shrink);
+        canvas.drawImageRect(
+            logo,
+            src,
+            Rect.fromCenter(
+                center: Offset.zero,
+                width: cw * scale + .6,
+                height: ch * scale + .6),
+            paint);
+        canvas.restore();
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PcCrumblePainter old) =>
+      old.t != t || old.logo != logo || old.scale != scale;
 }

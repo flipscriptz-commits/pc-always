@@ -5,39 +5,69 @@ import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const column = Size(360, 170);
+  const column = Size(kPcHomeBlockWidth, 320);
   const status = Size(400, 22);
   const favorites = Size(kPcFavoritesWidth, 150);
 
+  const ownCode = Size(310, 32);
+
   Size min({Size cards = Size.zero, Size fav = favorites, Size st = status}) =>
-      pcHomeMinBody(column: column, cards: cards, favorites: fav, status: st);
+      pcHomeMinBody(
+          column: column,
+          cards: cards,
+          favorites: fav,
+          status: st,
+          ownCode: ownCode);
+
+  test('"Your code" (bottom right) clears the status line and Favorites', () {
+    final m = min();
+    expect(m.width,
+        greaterThanOrEqualTo(kPcStatusLeft + status.width + kPcMinGap +
+            ownCode.width + kPcOwnCodeRight));
+    expect(m.height,
+        greaterThanOrEqualTo(kPcFavoritesTop + favorites.height + kPcMinGap +
+            ownCode.height + kPcOwnCodeBottom));
+  });
 
   test('room for Favorites beside the centred column, at full width', () {
     final m = min();
-    // Right of the centred column: Favorites, its margin and a gap.
-    expect((m.width - column.width) / 2,
+    // Right of the centred column (at its smallest scale): Favorites, its
+    // margin and a gap.
+    expect((m.width - column.width * kPcBlockMinScale) / 2,
         greaterThanOrEqualTo(kPcFavoritesWidth + kPcFavoritesRight + kPcMinGap));
   });
 
   test('the column clears the title bar and the status line', () {
     final m = min();
-    final top = (m.height - column.height) / 2;
-    final bottom = (m.height + column.height) / 2;
+    // At its smallest scale, centred 10% of the height below the middle.
+    final h = column.height * kPcBlockMinScale;
+    final mid = m.height * (.5 + kPcColumnDrop) - kPcColumnLift;
+    final top = mid - h / 2;
+    final bottom = mid + h / 2;
     expect(top, greaterThanOrEqualTo(kPcCaptionHeight + kPcMinGap));
     expect(bottom,
         lessThanOrEqualTo(m.height - kPcStatusBottom - status.height - kPcMinGap));
   });
 
-  test('the key art keeps its own minimum size', () {
-    expect(PcKeyArt.fullSizeAt(min()), isTrue);
+  test('the background key is fully visible, clear of the code column and '
+      'the status line', () {
+    final m = min();
+    final k = PcHexBackground.keyBoxIn(
+        Size(m.width, m.height - kPcCaptionHeight));
+    expect(k.left, greaterThanOrEqualTo(0));
+    expect(k.top, greaterThanOrEqualTo(0));
+    expect(k.right + kPcMinGap,
+        lessThanOrEqualTo((m.width - column.width * kPcBlockMinScale) / 2));
+    expect(k.bottom + kPcMinGap,
+        lessThanOrEqualTo(m.height - kPcCaptionHeight - kPcStatusBottom - status.height));
   });
 
   test('more Favorites, prompt cards or a longer status make it bigger', () {
     final base = min();
-    expect(min(fav: const Size(kPcFavoritesWidth, 400)).height,
+    expect(min(fav: const Size(kPcFavoritesWidth, 700)).height,
         greaterThan(base.height));
     expect(min(cards: const Size(420, 120)).height, greaterThan(base.height));
-    expect(min(st: const Size(900, 22)).width, greaterThan(base.width));
+    expect(min(st: const Size(1500, 22)).width, greaterThan(base.width));
   });
 
   group('maximize button: compact <-> standard, never maximised', () {
@@ -108,5 +138,17 @@ void main() {
     final statusTop = m.height - kPcStatusBottom - long.height;
     expect(statusRight + kPcMinGap <= favLeft || favBottom + kPcMinGap <= statusTop,
         isTrue);
+  });
+
+  test('build 38: fits the 908x384 window; the block is full size when there is room', () {
+    final m = pcHomeMinBody(
+        column: const Size(kPcHomeBlockWidth, kPcHomeBlockHeight),
+        cards: Size.zero,
+        favorites: const Size(kPcFavoritesWidth, 120),
+        status: const Size(240, 22),
+        ownCode: ownCode);
+    expect(m, kPcHomeMinFloor);
+    expect(pcHomeBlockScale(const Size(1600, 900)), 1.0);
+    expect(kPcConnectKeyWidth, closeTo(270.4, .1));
   });
 }

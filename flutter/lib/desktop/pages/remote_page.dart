@@ -22,6 +22,7 @@ import '../../common/shared_state.dart';
 import '../../utils/image.dart';
 import '../widgets/remote_toolbar.dart';
 import '../widgets/pc_fullscreen_bar.dart';
+import '../widgets/pc_add_pc.dart' show PcNameCover;
 import '../widgets/kb_layout_type_chooser.dart';
 import '../widgets/tabbar_widget.dart';
 import 'macos_full_screen_focus_recovery.dart';
@@ -802,6 +803,12 @@ class _RemotePageState extends State<RemotePage>
               PcFullscreenBar(peerId: widget.id, ffi: _ffi),
             ],
           ),
+          // PC Always (build 40): a PC just added: "Name this PC" over a
+          // dark panel, the remote screen hidden and no input sent, until
+          // Save or Skip.
+          PcNameCover(
+              peerId: widget.id,
+              onClosed: () => _rawKeyFocusNode.requestFocus()),
         ],
       );
     }

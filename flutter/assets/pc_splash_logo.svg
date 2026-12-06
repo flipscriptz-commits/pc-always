@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="198 60 274 72">
+  <!-- From res/logo-header.svg: only the "PC" and "Always" lettering (same
+       positions, sizes, weights and colours: white "PC", yellow "Always"),
+       for the welcome splash. Background, badge and tagline left out.
+       font-family is the first of the original's list (Segoe UI, Arial,
+       sans-serif): the SVG renderer takes the attribute as one name. -->
+  <text x="200" y="112" font-family="Segoe UI" font-size="60" font-weight="700" fill="#ffffff">PC</text>
+  <text x="298" y="112" font-family="Segoe UI" font-size="60" font-weight="300" fill="#FFD500">Always</text>
+</svg>

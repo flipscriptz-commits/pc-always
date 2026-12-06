@@ -1055,9 +1055,26 @@ async fn handle(data: Data, stream: &mut Connection) {
                     }
                 } else if name == "temporary-password" {
                     password::update_temporary_password();
+                } else if name == "pca-change-pin" {
+                    // PC Always build 39: Change PIN, with the old PIN.
+                    let ack = pca_change_pin(&value).await;
+                    allow_err!(
+                        stream
+                            .send(&Data::Config((name.clone(), Some(ack.to_owned()))))
+                            .await
+                    );
                 } else if name == "permanent-password" {
                     if Config::is_disable_change_permanent_password() {
                         log::warn!("Changing permanent password is disabled");
+                        updated = false;
+                    } else if Config::has_permanent_password()
+                        && !crate::pc_always::pin_matches_current(&value)
+                    {
+                        // PC Always build 39: a set PC PIN is only changed
+                        // through Change PIN (which needs the old one), so
+                        // a "Choose a PC PIN" screen shown by mistake can't
+                        // overwrite it. Saving the same PIN is still fine.
+                        log::warn!("PC PIN already set; use Change PIN");
                         updated = false;
                     } else {
                         let affected = crate::trusted_devices::config::changes_password(&value);
@@ -1914,6 +1931,99 @@ async fn sync_permanent_password_storage_from_daemon_async() -> ResultType<()> {
     let ms_timeout = 1_000;
     let v = get_config_async("permanent-password-storage-and-salt", ms_timeout).await?;
     apply_permanent_password_storage_and_salt_payload(v.as_deref())
+}
+
+/// PC Always build 39: Change PIN in the service. [value] is JSON
+/// {"old": .., "new": ..}. Answers "Y" (changed), "W" (old PIN wrong), "L"
+/// (locked after too many wrong PINs) or "N" (refused).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn pca_change_pin(value: &str) -> &'static str {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(value) else {
+        return "N";
+    };
+    let old = v["old"].as_str().unwrap_or_default().to_owned();
+    let new = v["new"].as_str().unwrap_or_default().to_owned();
+    if !crate::pc_always::is_valid_pin(&new) || Config::is_disable_change_permanent_password() {
+        return "N";
+    }
+    if Config::has_permanent_password() {
+        if crate::server::pin_lockout::locked_secs_left().is_some() {
+            return "L";
+        }
+        if !crate::pc_always::pin_matches_current(&old) {
+            crate::server::pin_lockout::record_failure();
+            return "W";
+        }
+        crate::server::pin_lockout::record_success();
+    }
+    let affected = crate::trusted_devices::config::changes_password(&new);
+    let updated = match crate::trusted_devices::config::update_auth(affected, move || {
+        crate::trusted_devices::config::set_password(&new)
+    })
+    .await
+    {
+        Ok(updated) => updated,
+        Err(error) => {
+            log::error!("PC PIN change rejected: {error}");
+            false
+        }
+    };
+    if updated && affected {
+        crate::server::pairing::remove_all();
+    }
+    if updated {
+        "Y"
+    } else {
+        "N"
+    }
+}
+
+/// PC Always build 39: Change PIN, from the UI. See [pca_change_pin].
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn pca_change_pin_via_service(old: String, new: String) -> String {
+    let v = serde_json::json!({ "old": old, "new": new }).to_string();
+    match pca_change_pin_send(v) {
+        Ok(a) => a,
+        Err(err) => {
+            log::warn!("PC PIN change: service not reachable: {err}");
+            "S".to_owned()
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tokio::main(flavor = "current_thread")]
+async fn pca_change_pin_send(v: String) -> ResultType<String> {
+    let mut c = connect(1000, "").await?;
+    c.send_config("pca-change-pin", v).await?;
+    if let Ok(Some(Data::Config((name, Some(ack))))) = c.next_timeout(3000).await {
+        if name == "pca-change-pin" {
+            if ack == "Y" {
+                #[cfg(target_os = "windows")]
+                allow_err!(sync_security_config_from_server(&mut c).await);
+                #[cfg(not(target_os = "windows"))]
+                allow_err!(sync_permanent_password_storage_from_daemon_async().await);
+            }
+            return Ok(ack);
+        }
+    }
+    bail!("no answer")
+}
+
+/// PC Always build 39: "Y", "N", or "unknown" when the service can't be
+/// asked (stopped or not answering). Unlike [is_permanent_password_set],
+/// a failed question is not taken as "no PIN".
+pub fn permanent_password_state() -> &'static str {
+    match get_config("permanent-password-set") {
+        Ok(Some(v)) => {
+            if v.trim() == "Y" {
+                "Y"
+            } else {
+                "N"
+            }
+        }
+        _ => "unknown",
+    }
 }
 
 pub fn is_permanent_password_set() -> bool {
