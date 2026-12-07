@@ -262,6 +262,7 @@ class _PcChoosePasscodeState extends State<_PcChoosePasscode> {
           onSubmitted: (_) => last ? _save() : null,
           style: TextStyle(
               fontFamily: kPcCodeFont,
+              fontFamilyFallback: kPcCodeFallback,
               fontSize: 24,
               fontWeight: FontWeight.w600,
               letterSpacing: 24 * .3,

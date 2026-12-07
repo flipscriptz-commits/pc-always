@@ -2018,6 +2018,41 @@ pub fn uninstall_me(kill_self: bool) -> ResultType<()> {
     run_cmds(get_uninstall(kill_self, true)?, true, "uninstall")
 }
 
+/// PC Always build 41: installed with the MSI (its own uninstall, no screen).
+pub fn pca_is_msi_install() -> bool {
+    let (subkey, _, _, _) = get_install_info();
+    let state = get_windows_installer_state(&subkey).unwrap_or(None);
+    state == Some(true)
+        || get_msi_product_code(&subkey, state)
+            .ok()
+            .flatten()
+            .is_some()
+}
+
+/// PC Always build 41: the uninstall screen's removal. The usual removal
+/// script (this screen's own process is not closed by it), with the wipe
+/// commands after it only when given (see pca_uninstall.rs).
+pub fn pca_uninstall(wipe: Option<&str>) -> ResultType<()> {
+    if is_self_service_running() {
+        // Same as uninstall_me: sync trust first, or revoke it locally.
+        let result = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(hbb_common::anyhow::Error::from)
+            .and_then(|runtime| {
+                runtime.block_on(crate::trusted_devices::config::refresh_from_server())
+            });
+        if let Err(error) = result {
+            log::warn!("Failed to synchronize configuration before uninstall: {error:#}");
+            if let Err(error) = crate::trusted_devices::clear() {
+                log::warn!("Failed to revoke local trust; continuing removal: {error:#}");
+            }
+        }
+    }
+    let base = get_uninstall(false, true)?;
+    run_cmds(crate::pca_uninstall::compose(&base, wipe), true, "uninstall")
+}
+
 fn write_vbs(cmds: String, tip: &str) -> ResultType<PathBuf> {
     const UTF16LE_BOM: &[u8] = &[0xFF, 0xFE];
     let mut tmp = std::env::temp_dir();

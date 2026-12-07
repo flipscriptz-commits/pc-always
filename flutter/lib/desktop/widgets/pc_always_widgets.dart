@@ -62,7 +62,14 @@ class PcColors {
 
 const kPcUiFont = 'Inter';
 const kPcBrandFont = 'Poppins';
-const kPcCodeFont = 'JetBrainsMono';
+/// Build 43: PC codes. Bahnschrift comes with Windows 10/11; its zero is a
+/// plain narrow oval that can't be taken for an 8. Flutter finds it only by
+/// its family name ("Bahnschrift SemiCondensed" is not found by name).
+const kPcCodeFont = 'Bahnschrift';
+const kPcCodeFallback = ['Segoe UI'];
+
+/// Fixed-width text that isn't a PC code (version, build, problem report).
+const kPcMonoFont = 'JetBrainsMono';
 
 bool _reduceMotion(BuildContext context) =>
     MediaQuery.maybeOf(context)?.disableAnimations ?? false;
@@ -1294,9 +1301,11 @@ class _PcShareDialog extends StatelessWidget {
           const SizedBox(height: 2),
           Row(children: [
             Expanded(
+              // Build 43: the code font (plain narrow zero, never read as 8).
               child: SelectableText(value,
                   style: TextStyle(
-                      fontFamily: kPcUiFont,
+                      fontFamily: kPcCodeFont,
+                      fontFamilyFallback: kPcCodeFallback,
                       fontSize: 22,
                       fontWeight: FontWeight.w700,
                       letterSpacing: .9,
@@ -2478,6 +2487,7 @@ class PcOwnCode extends StatelessWidget {
                 SelectableText(code.isEmpty ? '…' : code,
                     style: const TextStyle(
                         fontFamily: kPcCodeFont,
+                        fontFamilyFallback: kPcCodeFallback,
                         fontSize: codeSize,
                         fontWeight: FontWeight.w600,
                         letterSpacing: codeSize * .06,
@@ -3433,6 +3443,7 @@ class _PcMenuOwnCode extends StatelessWidget {
                     child: SelectableText(code.isEmpty ? '…' : code,
                         style: TextStyle(
                             fontFamily: kPcCodeFont,
+                            fontFamilyFallback: kPcCodeFallback,
                             fontSize: 18,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 18 * .06,

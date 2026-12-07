@@ -19,6 +19,7 @@ cert.pfx
 *jpg
 !flutter/assets/pc_hex_bg.jpg
 !flutter/assets/pc_splash_logo.svg
+!flutter/assets/pc_splash_pc_glow.svg
 !flutter/assets/pc_cafe_scene.png
 !flutter/assets/pc_connect_key.png
 sciter.dll

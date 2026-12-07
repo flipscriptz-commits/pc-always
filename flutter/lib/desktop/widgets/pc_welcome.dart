@@ -22,9 +22,11 @@
 //   date, so a stick made from a new zip shows it again.
 // - Debug builds: --show-welcome replays it.
 //
-// Build 40: the logo is the wordmark from res/logo-header.svg (its "PC" and
-// "Always" lettering only, white and yellow), rendered from
-// assets/pc_splash_logo.svg, and never wider than fits in the window.
+// Build 41 (variant C): the logo is the PC Always lettering traced to
+// outlines from preview/logo_ref.png (assets/pc_splash_logo.svg): black "PC"
+// with a thin white outline, white "ALWAYS", and a faint white glow behind
+// "PC" (assets/pc_splash_pc_glow.svg, blurred here). Never wider than fits
+// in the window.
 
 import 'dart:io';
 import 'dart:math' as math;
@@ -45,8 +47,15 @@ const _kShownKey = 'pca-welcome-shown';
 /// Whether the welcome shows on this launch; set by [pcDecideWelcome].
 final pcWelcomeNow = ValueNotifier<bool>(false);
 
-/// Build 40: the splash logo (from res/logo-header.svg).
+/// Build 41: the splash logo (traced from preview/logo_ref.png).
 const kPcSplashLogoAsset = 'assets/pc_splash_logo.svg';
+
+/// Build 41: "PC" alone, in white, blurred behind the logo as a faint glow.
+const kPcSplashGlowAsset = 'assets/pc_splash_pc_glow.svg';
+
+/// The glow's blur (logical px at the logo's own size) and strength.
+const kPcSplashGlowSigma = 3.0;
+const kPcSplashGlowOpacity = .45;
 
 /// The logo's width at full zoom, before the fit cap.
 const kPcSplashLogoWidth = 420.0;
@@ -245,7 +254,7 @@ class _PcWelcomeSplashState extends State<PcWelcomeSplash>
                     key: _logoKey,
                     child: Padding(
                       padding: const EdgeInsets.all(12),
-                      child: SvgPicture.asset(kPcSplashLogoAsset,
+                      child: PcSplashLogo(
                           width: pcSplashLogoWidth(
                               MediaQuery.of(context).size.width)),
                     ),
@@ -266,6 +275,31 @@ class _PcWelcomeSplashState extends State<PcWelcomeSplash>
         },
       ),
     );
+  }
+}
+
+/// The logo with its faint glow behind "PC" (the glow is inside the part
+/// the pieces are taken from, so it breaks apart with the letters).
+class PcSplashLogo extends StatelessWidget {
+  const PcSplashLogo({Key? key, required this.width}) : super(key: key);
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(children: [
+      Positioned.fill(
+        child: Opacity(
+          key: const ValueKey('pc-splash-glow'),
+          opacity: kPcSplashGlowOpacity,
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+                sigmaX: kPcSplashGlowSigma, sigmaY: kPcSplashGlowSigma),
+            child: SvgPicture.asset(kPcSplashGlowAsset, width: width),
+          ),
+        ),
+      ),
+      SvgPicture.asset(kPcSplashLogoAsset, width: width),
+    ]);
   }
 }
 

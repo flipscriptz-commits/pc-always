@@ -545,6 +545,7 @@ class _ConnectionPageState extends State<ConnectionPage>
               style: pc
                   ? TextStyle(
                       fontFamily: kPcCodeFont,
+                      fontFamilyFallback: kPcCodeFallback,
                       fontSize: 30 * kPcFieldScale,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 30 * kPcFieldScale * .14,
@@ -994,6 +995,7 @@ class _ConnectionPageState extends State<ConnectionPage>
                 ? pcHintStyle()
                 : const TextStyle(
                     fontFamily: kPcCodeFont,
+                    fontFamilyFallback: kPcCodeFallback,
                     fontSize: 30 * kPcFieldScale,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 30 * kPcFieldScale * .14)),

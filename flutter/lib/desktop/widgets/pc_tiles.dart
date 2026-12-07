@@ -267,6 +267,13 @@ List<String> _favoriteIds({bool held = true}) {
   ).where((id) => id != h).toList();
 }
 
+/// Build 43: text that is a PC code (digits and spaces only) is shown in the
+/// code font, whose plain narrow zero can't be taken for an eight.
+bool pcIsCodeText(String s) => RegExp(r'^[0-9 ]+$').hasMatch(s.trim());
+
+/// The font for [s]: the code font for a PC code, else the UI font.
+String pcFontFor(String s) => pcIsCodeText(s) ? kPcCodeFont : kPcUiFont;
+
 String pcPeerName(Peer p) {
   if (p.alias.isNotEmpty) return p.alias;
   if (p.hostname.isNotEmpty) return p.hostname;
@@ -535,7 +542,8 @@ class _PcTileState extends State<_PcTile> {
                   maxLines: 1,
                   softWrap: false,
                   style: TextStyle(
-                      fontFamily: kPcUiFont,
+                      fontFamily: pcFontFor(widget.title),
+                      fontFamilyFallback: kPcCodeFallback,
                       fontSize: small ? 13 : 14.5,
                       fontWeight: FontWeight.w700,
                       color: pcTextOn(PcColors.bg))),
@@ -545,7 +553,8 @@ class _PcTileState extends State<_PcTile> {
                     maxLines: 1,
                     softWrap: false,
                     style: TextStyle(
-                        fontFamily: kPcUiFont,
+                        fontFamily: pcFontFor(widget.subtitle),
+                        fontFamilyFallback: kPcCodeFallback,
                         fontSize: small ? 11.5 : 12.5,
                         color: PcColors.soft)),
             ],
@@ -691,6 +700,7 @@ class _PcAddDialogState extends State<_PcAddDialog> {
               ],
               style: TextStyle(
                   fontFamily: kPcCodeFont,
+                  fontFamilyFallback: kPcCodeFallback,
                   fontSize: 18,
                   letterSpacing: 1.5,
                   color: PcColors.strong),
@@ -1064,7 +1074,8 @@ class _PcFavTileState extends State<_PcFavTile> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontFamily: kPcUiFont,
+                        fontFamily: pcFontFor(f.name),
+                        fontFamilyFallback: kPcCodeFallback,
                         fontSize: 14,
                         height: 1.25,
                         fontWeight: FontWeight.w600,

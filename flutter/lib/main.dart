@@ -14,6 +14,7 @@ import 'package:flutter_hbb/desktop/widgets/pc_welcome.dart'
     show pcDecideWelcome;
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/install_page.dart';
+import 'package:flutter_hbb/desktop/pages/pc_uninstall_page.dart';
 import 'package:flutter_hbb/desktop/pages/server_page.dart';
 import 'package:flutter_hbb/desktop/screen/desktop_file_transfer_screen.dart';
 import 'package:flutter_hbb/desktop/screen/desktop_view_camera_screen.dart';
@@ -111,6 +112,9 @@ Future<void> main(List<String> args) async {
     desktopType = DesktopType.cm;
     await windowManager.ensureInitialized();
     runConnectionManagerScreen();
+  } else if (args.contains('--uninstall-ui')) {
+    // PC Always build 41: the Uninstall screen (from its temp copy).
+    runPcUninstallPage();
   } else if (args.contains('--install')) {
     runInstallPage();
   } else {
@@ -461,6 +465,20 @@ void _runApp(
       },
     ),
   ));
+}
+
+void runPcUninstallPage() async {
+  await windowManager.ensureInitialized();
+  await initEnv(kAppTypeMain);
+  _runApp('', const PcUninstallPage(), MyTheme.currentThemeMode());
+  WindowOptions windowOptions =
+      getHiddenTitleBarWindowOptions(size: Size(800, 600), center: true);
+  windowManager.waitUntilReadyToShow(windowOptions, () async {
+    windowManager.setPreventClose(true);
+    windowManager.show();
+    windowManager.focus();
+    windowManager.setOpacity(1);
+  });
 }
 
 void runInstallPage() async {

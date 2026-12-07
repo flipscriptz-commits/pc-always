@@ -11,6 +11,15 @@ import 'package:flutter_hbb/desktop/widgets/pc_code_card.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 
+/// Build 43: the PIN fields' placeholder (six faded dashes), the explainer's
+/// size under the title (was 13) and "Not now"'s size (was 12.5).
+const kPcPinPlaceholder = '––––––';
+const kPcPinExplainerSize = 15.0;
+const kPcPinLaterSize = 14.0;
+
+/// Build 43: hover tooltip on the PIN boxes.
+const kPcPinTooltip = 'PIN must be 6 digits';
+
 /// Whether this PC should be asked for a PIN: installed (not the USB copy),
 /// accepts incoming connections, and has no permanent password yet.
 Future<bool> pcNeedsPin() async {
@@ -178,7 +187,9 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                 fontWeight: FontWeight.w700,
                 color: PcColors.strong)),
         const SizedBox(height: 7),
-        TextField(
+        Tooltip(
+          message: kPcPinTooltip,
+          child: TextField(
           controller: c,
           obscureText: !_shown.contains(c),
           autofocus: c == (widget.change ? _old : _pin),
@@ -190,6 +201,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
           onSubmitted: (_) => last ? _save() : null,
           style: TextStyle(
               fontFamily: kPcCodeFont,
+              fontFamilyFallback: kPcCodeFallback,
               fontSize: 30,
               fontWeight: FontWeight.w600,
               letterSpacing: 30 * .3,
@@ -200,6 +212,15 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                   _shown.contains(c) ? _shown.remove(c) : _shown.add(c)),
               InputDecoration(
                 counterText: '',
+                // Build 43: six faded dashes show it takes six digits.
+                hintText: kPcPinPlaceholder,
+                hintStyle: TextStyle(
+                    fontFamily: kPcCodeFont,
+                    fontFamilyFallback: kPcCodeFallback,
+                    fontSize: 30,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 30 * .3,
+                    color: PcColors.hint),
                 filled: true,
                 fillColor: PcColors.input,
                 contentPadding: const EdgeInsets.symmetric(vertical: 16),
@@ -210,6 +231,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide(color: PcColors.accent)),
               )),
+          ),
         ),
       ],
     );
@@ -252,7 +274,7 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontFamily: kPcUiFont,
-                              fontSize: 13,
+                              fontSize: kPcPinExplainerSize,
                               height: 1.45,
                               color: PcColors.soft)),
                       const SizedBox(height: 20),
@@ -299,11 +321,14 @@ class _PcPinSetupPageState extends State<PcPinSetupPage> {
                       const SizedBox(height: 6),
                       TextButton(
                         onPressed: _saving ? null : widget.onLater,
+                        // Build 43: easier to read (was 12.5 px, muted).
                         style: TextButton.styleFrom(
-                            foregroundColor: PcColors.muted),
+                            foregroundColor: PcColors.soft),
                         child: Text(widget.change ? 'Cancel' : 'Not now',
                             style: const TextStyle(
-                                fontFamily: kPcUiFont, fontSize: 12.5)),
+                                fontFamily: kPcUiFont,
+                                fontSize: kPcPinLaterSize,
+                                fontWeight: FontWeight.w600)),
                       ),
                     ],
                   ),

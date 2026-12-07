@@ -181,7 +181,7 @@ class _PcReportDialogState extends State<_PcReportDialog> {
                 child: SingleChildScrollView(
                   child: SelectableText(_report(),
                       style: TextStyle(
-                          fontFamily: kPcCodeFont,
+                          fontFamily: kPcMonoFont,
                           fontSize: 11.5,
                           height: 1.4,
                           color: PcColors.text)),

@@ -2778,6 +2778,22 @@ fn pca_common(key: &str) -> Option<String> {
         }
         // "Report a problem": where a report is kept until sending is on
         // (the app's own settings folder; on a stick, the stick's).
+        // Build 41: the Uninstall screen (run from its temp copy).
+        #[cfg(windows)]
+        if key == "pca-uninstall-msi" {
+            return Some(crate::platform::windows::pca_is_msi_install().to_string());
+        }
+        #[cfg(windows)]
+        if let Some(wipe) = key.strip_prefix("pca-uninstall:") {
+            return Some(crate::pca_uninstall::run(wipe == "Y"));
+        }
+        #[cfg(windows)]
+        // Build 44: "pca-uninstall-cleanup:<how it was closed>".
+        if key == "pca-uninstall-cleanup" || key.starts_with("pca-uninstall-cleanup:") {
+            let source = key.strip_prefix("pca-uninstall-cleanup:").unwrap_or("unknown");
+            crate::pca_uninstall::cleanup_later(source);
+            return Some("ok".to_owned());
+        }
         if key == "pca-reports-dir" {
             return Some(config::Config::path("reports").to_string_lossy().to_string());
         }

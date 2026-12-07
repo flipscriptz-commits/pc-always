@@ -43,6 +43,13 @@ fn finish_macos_update(result: hbb_common::ResultType<()>) -> Option<CoreMainAct
 /// If it returns [`Some`], the action determines whether to start the UI or report failure.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<CoreMainAction> {
+    // PC Always build 42: the Uninstall screen keeps its settings and log in
+    // its temp copy (never in the folders it wipes), set before anything
+    // reads or writes them.
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--uninstall-ui") {
+        crate::pca_uninstall::redirect_own_files();
+    }
     // Before global_init: with drm its is_x11() can read Config (allow-drm-capture), and Config
     // loads from a path named after the custom client's app name. global_init's first two steps
     // run first, for the custom client: its signature check uses libsodium, and the probe child
@@ -247,6 +254,8 @@ pub fn core_main() -> Option<CoreMainAction> {
         {
             crate::platform::try_remove_temp_update_files();
             hbb_common::config::PeerConfig::preload_peers();
+            // PC Always build 44: remove Uninstall screen copies left behind.
+            std::thread::spawn(crate::pca_uninstall::sweep_on_startup);
         }
         std::thread::spawn(move || crate::start_server(false, no_server));
     } else {
@@ -268,6 +277,13 @@ pub fn core_main() -> Option<CoreMainAction> {
         {
             use crate::platform;
             if args[0] == "--uninstall" {
+                // PC Always build 41: a plain --uninstall (Settings > Apps,
+                // Start menu) on an EXE install opens the Uninstall screen
+                // from a temp copy. MSI installs and --uninstall with more
+                // arguments keep the silent removal, which never wipes.
+                if args.len() == 1 && crate::pca_uninstall::start_screen() {
+                    return None;
+                }
                 if let Err(err) = platform::uninstall_me(true) {
                     log::error!("Failed to uninstall: {}", err);
                 }

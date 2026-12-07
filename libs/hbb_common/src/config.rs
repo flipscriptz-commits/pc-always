@@ -470,6 +470,16 @@ pub fn get_online_state() -> i64 {
     *ONLINE.lock().unwrap().values().max().unwrap_or(&0)
 }
 
+#[allow(dead_code)]
+static CONFIG_DIR_OVERRIDE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// PC Always build 42: puts this process's config (and so its log folder,
+/// next to it) in `dir`. Only the Uninstall screen sets it, before anything
+/// is read or written. False if already set.
+pub fn set_config_dir_override(dir: PathBuf) -> bool {
+    CONFIG_DIR_OVERRIDE.set(dir).is_ok()
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 /// PC Always portable mode (e.g. running from a USB stick): when a file named `portable`
 /// sits next to the executable, all settings, keys, logs and Saved PCs are kept in
@@ -1112,6 +1122,13 @@ impl Config {
             let org = "".to_owned();
             #[cfg(target_os = "macos")]
             let org = ORG.read().unwrap().clone();
+            // PC Always build 42: the Uninstall screen keeps its own files
+            // (settings, logs) in its temp copy, never in the folders it wipes.
+            if let Some(dir) = CONFIG_DIR_OVERRIDE.get() {
+                let mut path = dir.clone();
+                path.push(p);
+                return path;
+            }
             #[cfg(windows)]
             if let Some(mut path) = portable_config_dir() {
                 path.push(p);
@@ -1158,7 +1175,13 @@ impl Config {
             std::fs::create_dir_all(&path).ok();
             return path;
         }
-        if let Some(path) = Self::path("").parent() {
+        Self::log_dir_for(&Self::path(""))
+    }
+
+    /// The log folder that goes with the config folder `config_dir`: next to
+    /// it, named "log" (PC Always build 42: shared with the uninstall test).
+    pub fn log_dir_for(config_dir: &Path) -> PathBuf {
+        if let Some(path) = config_dir.parent() {
             let mut path: PathBuf = path.into();
             path.push("log");
             return path;

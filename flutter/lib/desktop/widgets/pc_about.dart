@@ -30,7 +30,7 @@ class _PcAboutDialog extends StatelessWidget {
           Expanded(
             child: SelectableText(value,
                 style: TextStyle(
-                    fontFamily: kPcCodeFont,
+                    fontFamily: kPcMonoFont,
                     fontSize: 13,
                     color: PcColors.strong)),
           ),

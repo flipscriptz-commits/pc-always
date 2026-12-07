@@ -56,6 +56,8 @@ pub mod core_main;
 mod pc_always;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod pca_stick;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod pca_uninstall;
 mod custom_server;
 mod lang;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
