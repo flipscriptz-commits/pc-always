@@ -66,7 +66,9 @@ lazy_static::lazy_static! {
     static ref LOCAL_CONFIG: RwLock<LocalConfig> = RwLock::new(LocalConfig::load());
     static ref STATUS: RwLock<Status> = RwLock::new(Status::load());
     static ref ONLINE: Mutex<HashMap<String, i64>> = Default::default();
-    pub static ref PROD_RENDEZVOUS_SERVER: RwLock<String> = RwLock::new("64.177.41.123".to_owned());
+    // PC Always: the relay's name; pca_relay::map turns it into the IP when
+    // the name does not resolve.
+    pub static ref PROD_RENDEZVOUS_SERVER: RwLock<String> = RwLock::new(crate::pca_relay::RELAY_NAME.to_owned());
     pub static ref EXE_RENDEZVOUS_SERVER: RwLock<String> = Default::default();
     pub static ref APP_NAME: RwLock<String> = RwLock::new("PCAlways".to_owned());
     static ref KEY_PAIR: Mutex<Option<KeyPair>> = Default::default();
@@ -1297,7 +1299,7 @@ impl Config {
             rendezvous_server = Self::get_option("custom-rendezvous-server");
         }
         if rendezvous_server.is_empty() {
-            rendezvous_server = PROD_RENDEZVOUS_SERVER.read().unwrap().clone();
+            rendezvous_server = crate::pca_relay::map(&PROD_RENDEZVOUS_SERVER.read().unwrap());
         }
         if rendezvous_server.is_empty() {
             rendezvous_server = CONFIG2.read().unwrap().rendezvous_server.clone();
@@ -1323,7 +1325,7 @@ impl Config {
         if !s.is_empty() {
             return vec![s];
         }
-        let s = PROD_RENDEZVOUS_SERVER.read().unwrap().clone();
+        let s = crate::pca_relay::map(&PROD_RENDEZVOUS_SERVER.read().unwrap());
         if !s.is_empty() {
             return vec![s];
         }

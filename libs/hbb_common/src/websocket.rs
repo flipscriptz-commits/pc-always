@@ -547,6 +547,8 @@ fn websocket_port(host: &str, relay_server: &str) -> Option<u16> {
         EXE_RENDEZVOUS_SERVER.read().unwrap().clone(),
         Config::get_option("custom-rendezvous-server"),
         PROD_RENDEZVOUS_SERVER.read().unwrap().clone(),
+        // PC Always: the relay's IP, used when its name does not resolve.
+        crate::pca_relay::RELAY_IP.to_owned(),
         relay_server.to_owned(),
     ];
     let is_own = own_servers.iter().any(|server| {

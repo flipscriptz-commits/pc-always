@@ -1279,7 +1279,8 @@ pub fn get_custom_rendezvous_server(custom: String) -> String {
         return custom;
     }
     if !config::PROD_RENDEZVOUS_SERVER.read().unwrap().is_empty() {
-        return config::PROD_RENDEZVOUS_SERVER.read().unwrap().clone();
+        // PC Always: the relay's name, or its IP when the name does not resolve.
+        return hbb_common::pca_relay::map(&config::PROD_RENDEZVOUS_SERVER.read().unwrap());
     }
     "".to_owned()
 }

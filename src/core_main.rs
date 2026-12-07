@@ -227,6 +227,9 @@ pub fn core_main() -> Option<CoreMainAction> {
         }
     }
     hbb_common::init_log(false, &log_name);
+    // PC Always: look up the relay's name in the background now, so its
+    // answer is ready (and logged) before anything connects.
+    hbb_common::pca_relay::start();
 
     // linux uni (url) go here.
     #[cfg(all(target_os = "linux", feature = "flutter"))]
