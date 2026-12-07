@@ -3585,7 +3585,7 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
         axis: widget.multiEdgeEnabled ? null : Axis.horizontal,
         child: Icon(
           widget.isHorizontal ? Icons.drag_indicator : Icons.drag_handle,
-          size: 20,
+          size: kPcSessionBarDragIconSize,
           color: MyTheme.color(context).drag_indicator,
         ),
         feedback: widget,
@@ -3611,29 +3611,19 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
 
   @override
   Widget build(BuildContext context) {
-    final ButtonStyle buttonStyle = ButtonStyle(
-      minimumSize: WidgetStateProperty.all(const Size(0, 0)),
-      padding: WidgetStateProperty.all(EdgeInsets.zero),
-    );
+    final ButtonStyle buttonStyle = pcSessionBarButtonStyle;
     final isFullscreen = stateGlobal.fullscreen;
-    const double iconSize = 20;
+    // PC Always build 52: bigger bar (was 20 px, 20 px icons).
+    const double iconSize = kPcSessionBarIconSize;
 
     buttonWrapper(VoidCallback? onPressed, Widget child,
-        {Color? hoverColor}) {
-      final bgColor = buttonStyle.backgroundColor?.resolve({});
-      return TextButton(
-        onPressed: onPressed,
-        child: child,
-        style: buttonStyle.copyWith(
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.hovered)) {
-              return (bgColor ?? hoverColor ?? _ToolbarTheme.blueColor).withOpacity(0.15);
-            }
-            return bgColor;
-          }),
-        ),
-      );
-    }
+            {Color? hoverColor}) =>
+        PcSessionBarButton(
+          onPressed: onPressed,
+          horizontal: widget.isHorizontal,
+          hoverColor: hoverColor,
+          child: child,
+        );
 
     final axis = widget.isHorizontal ? Axis.horizontal : Axis.vertical;
     final child = Flex(
@@ -3723,10 +3713,71 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
           borderRadius: widget.borderRadius,
         ),
         child: SizedBox(
-          height: widget.isHorizontal ? 20 : null,
-          width: widget.isHorizontal ? null : 20,
+          height: widget.isHorizontal ? kPcSessionBarThickness : null,
+          width: widget.isHorizontal ? null : kPcSessionBarThickness,
           child: child,
         ),
+      ),
+    );
+  }
+}
+
+/// PC Always build 52: the small bar under the session toolbar (drag handle,
+/// full screen, minimize, show/hide toolbar) made bigger so it is easier to
+/// see and hit. Its thickness (height when docked top or bottom, width when
+/// docked to a side; was 20).
+const double kPcSessionBarThickness = 30;
+
+/// Its button icons (were 20).
+const double kPcSessionBarIconSize = 26;
+
+/// Its drag handle icon (was 20).
+const double kPcSessionBarDragIconSize = 24;
+
+/// Each button's length along the bar; across it, the bar's thickness.
+const double kPcSessionBarButtonLength = 34;
+
+final ButtonStyle pcSessionBarButtonStyle = ButtonStyle(
+  minimumSize: WidgetStateProperty.all(const Size(0, 0)),
+  padding: WidgetStateProperty.all(EdgeInsets.zero),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
+/// One button of that bar: a fixed box (34 x 30 when the bar lies along the
+/// top or bottom, 30 x 34 along a side), clickable and lit on hover across the
+/// whole box; [child] (icon with its tooltip) centred in it. The tool menu and
+/// tooltips keep their own sizes.
+class PcSessionBarButton extends StatelessWidget {
+  const PcSessionBarButton({
+    Key? key,
+    required this.onPressed,
+    required this.horizontal,
+    required this.child,
+    this.hoverColor,
+  }) : super(key: key);
+  final VoidCallback? onPressed;
+  final bool horizontal;
+  final Widget child;
+  final Color? hoverColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final bgColor = pcSessionBarButtonStyle.backgroundColor?.resolve({});
+    return TextButton(
+      onPressed: onPressed,
+      style: pcSessionBarButtonStyle.copyWith(
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.hovered)) {
+            return (bgColor ?? hoverColor ?? _ToolbarTheme.blueColor)
+                .withOpacity(0.15);
+          }
+          return bgColor;
+        }),
+      ),
+      child: SizedBox(
+        width: horizontal ? kPcSessionBarButtonLength : kPcSessionBarThickness,
+        height: horizontal ? kPcSessionBarThickness : kPcSessionBarButtonLength,
+        child: Center(child: child),
       ),
     );
   }
