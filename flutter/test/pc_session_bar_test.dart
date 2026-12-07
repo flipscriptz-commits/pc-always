@@ -1,6 +1,11 @@
 // PC Always build 52: the small bar under the session toolbar (full screen,
 // minimize, show/hide toolbar) is bigger; the toolbar itself is not.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
+    show kPcUiFont;
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -53,5 +58,78 @@ void main() {
     expect(tip.textStyle, isNull);
     expect(tip.height, isNull);
     expect(tip.padding, isNull);
+  });
+
+  group('full screen button words (build 53)', () {
+    setUpAll(() async {
+      final l = FontLoader(kPcUiFont);
+      l.addFont(Future.value(ByteData.sublistView(
+          File('assets/fonts/Inter-SemiBold.ttf').readAsBytesSync())));
+      await l.load();
+    });
+
+    Future<void> pumpBar(WidgetTester t,
+            {required bool fullscreen, required bool horizontal}) =>
+        t.pumpWidget(MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: Flex(
+              direction: horizontal ? Axis.horizontal : Axis.vertical,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PcSessionBarButton(
+                  key: const ValueKey('fs'),
+                  onPressed: () {},
+                  horizontal: horizontal,
+                  label: pcSessionBarFullscreenLabel(fullscreen),
+                  child: Icon(
+                      fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                      size: kPcSessionBarIconSize),
+                ),
+                PcSessionBarButton(
+                  key: const ValueKey('min'),
+                  onPressed: () {},
+                  horizontal: horizontal,
+                  child: const Icon(Icons.remove, size: kPcSessionBarIconSize),
+                ),
+              ],
+            ),
+          ),
+        ));
+
+    test('words', () {
+      expect(pcSessionBarFullscreenLabel(true), 'Exit full screen');
+      expect(pcSessionBarFullscreenLabel(false), 'Full screen');
+    });
+
+    for (final fs in [true, false]) {
+      testWidgets('along the top, ${fs ? 'in' : 'not in'} full screen',
+          (tester) async {
+        await pumpBar(tester, fullscreen: fs, horizontal: true);
+        final words = pcSessionBarFullscreenLabel(fs);
+        expect(find.text(words), findsOneWidget);
+        final button = tester.getRect(find.byKey(const ValueKey('fs')));
+        final text = tester.getRect(find.text(words));
+        // Bar stays 30 px; words on one line, inside the button.
+        expect(button.height, kPcSessionBarThickness);
+        expect(text.height, lessThan(kPcSessionBarThickness));
+        expect(text.left, greaterThanOrEqualTo(button.left));
+        expect(text.right, lessThanOrEqualTo(button.right + .5));
+        expect(button.width, greaterThan(kPcSessionBarButtonLength));
+        // The other buttons keep 34 x 30.
+        expect(tester.getSize(find.byKey(const ValueKey('min'))),
+            const Size(34, 30));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('docked to a side: icon only, 30 x 34', (tester) async {
+      await pumpBar(tester, fullscreen: true, horizontal: false);
+      expect(find.text(kPcSessionBarExitLabel), findsNothing);
+      expect(tester.getSize(find.byKey(const ValueKey('fs'))),
+          const Size(30, 34));
+      expect(tester.getSize(find.byKey(const ValueKey('min'))),
+          const Size(30, 34));
+    });
   });
 }

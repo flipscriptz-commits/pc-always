@@ -11,7 +11,7 @@ import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
-    show kPcMinGap, pcSetSubWindowMinSize;
+    show kPcMinGap, kPcUiFont, pcSetSubWindowMinSize;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_fullscreen_bar.dart'
     show
@@ -3617,11 +3617,12 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
     const double iconSize = kPcSessionBarIconSize;
 
     buttonWrapper(VoidCallback? onPressed, Widget child,
-            {Color? hoverColor}) =>
+            {Color? hoverColor, String? label}) =>
         PcSessionBarButton(
           onPressed: onPressed,
           horizontal: widget.isHorizontal,
           hoverColor: hoverColor,
+          label: label,
           child: child,
         );
 
@@ -3648,6 +3649,9 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
                   size: iconSize,
                 ),
               ),
+              // PC Always build 53: says which way it goes (icon only when
+              // the bar is docked to a side).
+              label: pcSessionBarFullscreenLabel(isFullscreen.isTrue),
             )),
         if (!isMacOS && !isWebDesktop)
           Obx(() => Offstage(
@@ -3737,6 +3741,17 @@ const double kPcSessionBarDragIconSize = 24;
 /// Each button's length along the bar; across it, the bar's thickness.
 const double kPcSessionBarButtonLength = 34;
 
+/// Build 53: the full screen button's words (bar along the top or bottom).
+const kPcSessionBarExitLabel = 'Exit full screen';
+const kPcSessionBarEnterLabel = 'Full screen';
+
+String pcSessionBarFullscreenLabel(bool fullscreen) =>
+    fullscreen ? kPcSessionBarExitLabel : kPcSessionBarEnterLabel;
+
+/// Space at each end of a button with words, and between icon and words.
+const double kPcSessionBarLabelPadding = 8;
+const double kPcSessionBarLabelGap = 5;
+
 final ButtonStyle pcSessionBarButtonStyle = ButtonStyle(
   minimumSize: WidgetStateProperty.all(const Size(0, 0)),
   padding: WidgetStateProperty.all(EdgeInsets.zero),
@@ -3754,11 +3769,17 @@ class PcSessionBarButton extends StatelessWidget {
     required this.horizontal,
     required this.child,
     this.hoverColor,
+    this.label,
   }) : super(key: key);
   final VoidCallback? onPressed;
   final bool horizontal;
   final Widget child;
   final Color? hoverColor;
+
+  /// Words after the icon (build 53). Shown only when the bar lies along the
+  /// top or bottom; the button is then as wide as icon and words need, and
+  /// still the bar's thickness tall. Docked to a side: icon only.
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -3774,11 +3795,34 @@ class PcSessionBarButton extends StatelessWidget {
           return bgColor;
         }),
       ),
-      child: SizedBox(
-        width: horizontal ? kPcSessionBarButtonLength : kPcSessionBarThickness,
-        height: horizontal ? kPcSessionBarThickness : kPcSessionBarButtonLength,
-        child: Center(child: child),
-      ),
+      child: label != null && horizontal
+          ? SizedBox(
+              height: kPcSessionBarThickness,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: kPcSessionBarLabelPadding),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  child,
+                  const SizedBox(width: kPcSessionBarLabelGap),
+                  Text(label!,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(
+                          fontFamily: kPcUiFont,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600)),
+                ]),
+              ),
+            )
+          : SizedBox(
+              width: horizontal
+                  ? kPcSessionBarButtonLength
+                  : kPcSessionBarThickness,
+              height: horizontal
+                  ? kPcSessionBarThickness
+                  : kPcSessionBarButtonLength,
+              child: Center(child: child),
+            ),
     );
   }
 }

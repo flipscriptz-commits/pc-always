@@ -155,6 +155,8 @@ enum PcFavAnswer { save, notNow, never }
 /// settings too, so the session never writes an older copy back over it.
 Future<void> pcSavePcName(String id, String name,
     {SessionID? sessionId}) async {
+  // Build 54: naming here is not a rename; the tile keeps its Rename button.
+  pcMarkNameChecked(id);
   await bind.mainSetPeerAlias(id: id, alias: name);
   if (sessionId != null) {
     try {

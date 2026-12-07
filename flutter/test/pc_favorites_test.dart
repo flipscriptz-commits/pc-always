@@ -95,4 +95,35 @@ void main() {
       }
     }
   });
+
+  // Build 54: the Rename button fits in the 240 px home column.
+  testWidgets('a tile with Rename still fits the 240 px column',
+      (tester) async {
+    tester.view.physicalSize = const Size(600, 200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final name in ['Office', '***REMOVED***', 'A very long computer name']) {
+      for (final online in [true, false]) {
+        await tester.pumpWidget(MaterialApp(
+            home: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                    width: kPcFavoritesWidth,
+                    child: pcFavTileForTest(
+                        name: name, online: online, onRename: () {})))));
+        expect(tester.takeException(), isNull, reason: '$name: no overflow');
+        final tile = Rect.fromLTWH(0, 0, kPcFavoritesWidth, kPcFavTileHeight);
+        final pencil = tester.getRect(find.byIcon(Icons.edit_outlined));
+        final status = tester.getRect(find.text(online ? 'Online' : 'Offline'));
+        for (final r in [pencil, status]) {
+          expect(tile.contains(r.topLeft) && tile.contains(r.bottomRight - const Offset(.01, .01)),
+              isTrue,
+              reason: '$name: $r inside the tile');
+        }
+        expect(pencil.right, lessThan(status.left));
+        expect(tester.getSize(find.byType(SizedBox).first).width,
+            kPcFavoritesWidth);
+      }
+    }
+  });
 }

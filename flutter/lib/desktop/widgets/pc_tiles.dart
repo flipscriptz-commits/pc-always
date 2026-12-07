@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_add_pc.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_stick_lock.dart';
+import 'package:flutter_hbb/utils/pc_auto_resolution.dart' show pcLog;
 
 const kPcMaxTiles = 3;
 
@@ -33,10 +34,21 @@ class _FavMeta {
   Map<String, int> last = {};
   Set<String> removed = {};
 
+  /// Build 54: tiles renamed with Rename (the button or right-click >
+  /// Rename, then Save). Their Rename button is gone for good.
+  Set<String> renamed = {};
+
+  /// Build 54: tiles whose Rename button has been decided. A Favorite not
+  /// listed here when first seen is from before build 54: it keeps the
+  /// button only while it is still named by its code or Windows name.
+  Set<String> nameChecked = {};
+
   Map<String, dynamic> toJson() => {
         'counts': counts,
         'last': last,
         'removed': removed.toList(),
+        'renamed': renamed.toList(),
+        'nameChecked': nameChecked.toList(),
       };
 }
 
@@ -44,16 +56,27 @@ Map<String, int> _intMap(dynamic m) => m is Map
     ? m.map((k, v) => MapEntry('$k', int.tryParse('$v') ?? 0))
     : <String, int>{};
 
+Set<String> _idSet(dynamic l) => l is List ? {for (final x in l) '$x'} : {};
+
+/// Where the Favorites data is read and saved (the vault); replaced in
+/// tests (they need the Rust side).
+@visibleForTesting
+String Function() pcFavMetaLoad =
+    () => bind.mainGetCommonSync(key: 'pca-fav-meta');
+@visibleForTesting
+void Function(String json) pcFavMetaSave =
+    (v) => bind.mainSetCommon(key: 'pca-fav-meta', value: v);
+
 _FavMeta _meta() {
   final m = _FavMeta();
   try {
-    final j = json.decode(bind.mainGetCommonSync(key: 'pca-fav-meta'));
+    final j = json.decode(pcFavMetaLoad());
     if (j is Map) {
       m.counts = _intMap(j['counts']);
       m.last = _intMap(j['last']);
-      if (j['removed'] is List) {
-        m.removed = {for (final x in j['removed']) '$x'};
-      }
+      m.removed = _idSet(j['removed']);
+      m.renamed = _idSet(j['renamed']);
+      m.nameChecked = _idSet(j['nameChecked']);
     }
   } catch (_) {}
   _migrateOldCounts(m);
@@ -85,7 +108,62 @@ void _migrateOldCounts(_FavMeta m) {
 }
 
 void _saveMeta(_FavMeta m) {
-  bind.mainSetCommon(key: 'pca-fav-meta', value: json.encode(m.toJson()));
+  pcFavMetaSave(json.encode(m.toJson()));
+}
+
+String _plainId(String id) => id.replaceAll(' ', '');
+
+/// Build 54: whether a tile's name is still its PC code or its Windows name
+/// ([alias] empty, the code with or without spaces, or the Windows name).
+bool pcNamedByCodeOrWindows(String id, String alias, String hostname) {
+  final a = alias.trim();
+  if (a.isEmpty || _plainId(a) == _plainId(id)) return true;
+  final h = hostname.trim();
+  return h.isNotEmpty && a.toLowerCase() == h.toLowerCase();
+}
+
+/// Build 54: whether [id]'s tile shows the Rename button. Gone once renamed
+/// with Rename. A tile seen for the first time without a decision (a
+/// Favorite from before build 54) is decided once, from its saved name
+/// ([alias], [hostname]): the button only if it is still named by its code
+/// or Windows name. While its details are not loaded yet ([known] false) the
+/// tile shows its code, so it shows the button and nothing is recorded.
+bool pcRenameButtonFor(String id,
+    {String alias = '', String hostname = '', bool known = true}) {
+  id = _plainId(id);
+  final m = _meta();
+  if (m.renamed.contains(id)) return false;
+  if (m.nameChecked.contains(id) || !known) return true;
+  final keep = pcNamedByCodeOrWindows(id, alias, hostname);
+  m.nameChecked.add(id);
+  if (!keep) m.renamed.add(id);
+  _saveMeta(m);
+  pcLog('rename: $id decided at first load: ${keep ? 'button (named by '
+      'its code or Windows name)' : 'no button (custom name)'}');
+  return keep;
+}
+
+/// Build 54: [id] was named on "Save as One-Click Favorite?" or in "Name
+/// this PC". That is not a rename: its tile keeps the Rename button.
+void pcMarkNameChecked(String id) {
+  id = _plainId(id);
+  final m = _meta();
+  if (m.nameChecked.add(id)) {
+    _saveMeta(m);
+    pcLog('rename: $id named on the card or in Name this PC: button kept');
+  }
+}
+
+/// Build 54: [id] was renamed with Rename and saved: no Rename button on its
+/// tile from now on.
+void pcMarkRenamed(String id) {
+  id = _plainId(id);
+  final m = _meta();
+  m.nameChecked.add(id);
+  m.renamed.add(id);
+  _saveMeta(m);
+  pcLog('rename: $id renamed with Rename (Save): button gone');
+  pcFavoritesChanged.value++;
 }
 
 /// Counts a connection to [id] and when it was, so Favorites show the
@@ -106,10 +184,17 @@ Map<String, int> _lastUsed() => _meta().last;
 final pcFavoritesChanged = ValueNotifier<int>(0);
 
 /// "Remove from favorites": the PC stays paired and in Recent & saved PCs.
+/// Build 54: the tile is gone, so its Rename state is cleared; a tile made
+/// for it later starts fresh, with the Rename button.
 void pcRemoveFavorite(String id) {
+  id = _plainId(id);
   final m = _meta();
   m.removed.add(id);
+  final hadRename = m.renamed.remove(id) | m.nameChecked.remove(id);
   _saveMeta(m);
+  if (hadRename) {
+    pcLog('rename: $id removed from Favorites: Rename state cleared');
+  }
   pcFavoritesChanged.value++;
 }
 
@@ -422,10 +507,36 @@ Future<void> pcAddPc(BuildContext context) async {
 /// "Rename this PC" for a saved PC (tile or Favorites).
 Future<void> pcRenamePeer(
     BuildContext context, String id, String current) async {
-  final c = TextEditingController(text: current);
   final name = await showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
+      context: context, builder: (ctx) => _PcRenameDialog(current: current));
+  if (name == null) return;
+  // Build 54: Save (not Cancel) removes the tile's Rename button for good.
+  pcMarkRenamed(id);
+  await pcSaveRename(id, name.trim());
+}
+
+/// "Rename this PC". It owns its text box, which lives until the dialog has
+/// finished closing (build 54: it was disposed while the closing dialog was
+/// still drawn).
+class _PcRenameDialog extends StatefulWidget {
+  const _PcRenameDialog({required this.current});
+  final String current;
+
+  @override
+  State<_PcRenameDialog> createState() => _PcRenameDialogState();
+}
+
+class _PcRenameDialogState extends State<_PcRenameDialog> {
+  late final c = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext ctx) => AlertDialog(
       backgroundColor: PcColors.bg,
       shape: RoundedRectangleBorder(
           side: BorderSide(color: PcColors.edge),
@@ -467,13 +578,16 @@ Future<void> pcRenamePeer(
                   color: PcColors.accent)),
         ),
       ],
-    ),
-  );
-  c.dispose();
-  if (name == null) return;
-  await bind.mainSetPeerAlias(id: id, alias: name.trim());
-  await bind.mainLoadRecentPeers();
+    );
 }
+
+/// Saves a name typed in "Rename this PC"; replaced in tests.
+@visibleForTesting
+Future<void> Function(String id, String name) pcSaveRename =
+    (id, name) async {
+  await bind.mainSetPeerAlias(id: id, alias: name);
+  await bind.mainLoadRecentPeers();
+};
 
 class _PcTile extends StatefulWidget {
   const _PcTile({
@@ -773,11 +887,14 @@ const kPcMaxFavorites = 5;
 
 class _PcFav {
   const _PcFav(this.id, this.name, this.lastUsed, this.online,
-      {this.demo = false});
+      {this.demo = false, this.rename = false});
   final String id;
   final String name;
   final String lastUsed;
   final bool online;
+
+  /// Build 54: shows the Rename button (see [pcRenameButtonFor]).
+  final bool rename;
 
   /// A --demo-favorites entry: not clickable.
   final bool demo;
@@ -866,7 +983,11 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
                       : DateTime.fromMillisecondsSinceEpoch(last[id]!),
                   now,
                   short: short),
-              peers[id]?.online ?? false),
+              peers[id]?.online ?? false,
+              rename: pcRenameButtonFor(id,
+                  alias: peers[id]?.alias ?? '',
+                  hostname: peers[id]?.hostname ?? '',
+                  known: peers[id] != null)),
       ];
     }
     // "Create One-Click Connection" directly under the last tile, as wide as the
@@ -909,6 +1030,9 @@ class _PcFavoritesColumnState extends State<PcFavoritesColumn> {
               fav: favs[i],
               first: i == 0,
               onTap: favs[i].demo ? null : () => connect(context, favs[i].id),
+              onRename: favs[i].demo || !favs[i].rename
+                  ? null
+                  : () => pcRenamePeer(context, favs[i].id, favs[i].name),
               onMenu: favs[i].demo
                   ? null
                   : (at) =>
@@ -1034,13 +1158,35 @@ Color pcTextOn(Color bg) =>
 /// Height of a favourite (one-click) tile.
 const double kPcFavTileHeight = 52;
 
+/// A favourite tile on its own, for tests.
+@visibleForTesting
+Widget pcFavTileForTest(
+        {required String name,
+        String lastUsed = 'Last used today',
+        bool online = true,
+        VoidCallback? onTap,
+        VoidCallback? onRename}) =>
+    _PcFavTile(
+        fav: _PcFav('123456789', name, lastUsed, online,
+            rename: onRename != null),
+        first: false,
+        onTap: onTap ?? () {},
+        onRename: onRename);
+
 class _PcFavTile extends StatefulWidget {
   const _PcFavTile(
-      {required this.fav, required this.first, this.onTap, this.onMenu});
+      {required this.fav,
+      required this.first,
+      this.onTap,
+      this.onMenu,
+      this.onRename});
   final _PcFav fav;
   final bool first;
   final VoidCallback? onTap;
   final void Function(Offset at)? onMenu;
+
+  /// Build 54: the Rename button (null: no button).
+  final VoidCallback? onRename;
 
   @override
   State<_PcFavTile> createState() => _PcFavTileState();
@@ -1109,6 +1255,26 @@ class _PcFavTileState extends State<_PcFavTile> {
               ],
             ),
           ),
+          // Build 54: Rename, between the name and Online/Offline, until the
+          // tile is renamed with it.
+          if (widget.onRename != null) ...[
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Rename',
+              // The whole padded box takes the click, never the tile's
+              // Connect.
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onRename,
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Icon(Icons.edit_outlined,
+                      size: 15,
+                      color: _hover ? accent : fg.withOpacity(.6)),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(width: 6),
           Container(
             width: 7,
