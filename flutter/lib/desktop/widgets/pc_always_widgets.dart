@@ -3288,19 +3288,7 @@ class _PcSideMenuState extends State<PcSideMenu>
                       fontWeight: FontWeight.w700,
                       color: PcColors.strong)),
               const Spacer(),
-              Tooltip(
-                message: translate('Close'),
-                child: GestureDetector(
-                  onTap: widget.onClose,
-                  child: SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: Center(
-                        child:
-                            PcHoverIcon(icon: Icons.close_rounded, size: 18)),
-                  ),
-                ),
-              ),
+              PcMenuCloseButton(onClose: widget.onClose),
             ]),
           ),
           Expanded(
@@ -3456,6 +3444,39 @@ class _PcSideMenuState extends State<PcSideMenu>
       },
     );
   }
+}
+
+/// Gear menu X: icon size (was 18).
+const double kPcMenuCloseIconSize = 22;
+
+/// Gear menu X: click area, the whole square (was only the drawn icon).
+const double kPcMenuCloseTapSize = 32;
+
+/// The X beside "Menu" in the gear panel's header. Same place and look as
+/// before; bigger icon, and the whole 32 px square takes the click.
+class PcMenuCloseButton extends StatelessWidget {
+  const PcMenuCloseButton({Key? key, required this.onClose, this.tooltip})
+      : super(key: key);
+  final VoidCallback onClose;
+
+  /// Defaults to the translated "Close".
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: tooltip ?? translate('Close'),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onClose,
+          child: const SizedBox(
+            width: kPcMenuCloseTapSize,
+            height: kPcMenuCloseTapSize,
+            child: Center(
+                child: PcHoverIcon(
+                    icon: Icons.close_rounded, size: kPcMenuCloseIconSize)),
+          ),
+        ),
+      );
 }
 
 /// Gear panel: "This PC's code", the code itself and a copy button.
