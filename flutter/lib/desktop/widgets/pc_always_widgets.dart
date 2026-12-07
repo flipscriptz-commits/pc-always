@@ -1176,8 +1176,12 @@ class PcGearButton extends StatefulWidget {
       this.onHelp,
       this.onOpen,
       this.open = false,
-      this.small = false})
+      this.small = false,
+      this.tooltip})
       : super(key: key);
+
+  /// Defaults to the translated "Settings".
+  final String? tooltip;
 
   /// When set, tapping the gear calls this (the side panel) instead of the pop-up menu.
   final VoidCallback? onOpen;
@@ -1278,8 +1282,10 @@ class _PcGearButtonState extends State<PcGearButton> {
   Widget build(BuildContext context) {
     return Builder(
       builder: (context) => Tooltip(
-        message: translate('Settings'),
+        message: widget.tooltip ?? translate('Settings'),
         child: GestureDetector(
+          // The whole square takes the click, not only the drawn gear.
+          behavior: HitTestBehavior.opaque,
           onTap: widget.onOpen ?? () => _showMenu(context),
           child: SizedBox(
             width: widget.small ? 28 : 40,
