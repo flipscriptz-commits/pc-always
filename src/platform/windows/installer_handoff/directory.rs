@@ -185,8 +185,13 @@ mod tests {
             uuid::Uuid::new_v4().simple()
         ));
         create(&directory).expect("production directory creation should succeed");
+        // PC Always: removed even when an assert below fails (it was left in
+        // %TEMP% on every run: fs::remove_dir asks for more than DELETE).
+        let mut guard = RemoveOnDrop(Some(directory.clone()));
         let access = creator_directory_access(&directory);
-        fs::remove_dir(&directory).expect("test directory should be removed");
+        guard.0 = None;
+        remove_protected_directory(&directory).expect("test directory should be removed");
+        assert!(!directory.exists(), "test directory should be gone");
         let expected = if elevated {
             FILE_ALL_ACCESS
         } else {
@@ -197,6 +202,84 @@ mod tests {
             (true, expected.0),
             "only elevated administrators may modify the protected directory"
         );
+    }
+
+    /// Deletes [path] asking for nothing but DELETE, which the parent's
+    /// DELETE_CHILD (the user's own temp folder) grants although the
+    /// directory's DACL gives its non-elevated creator only READ_CONTROL.
+    /// `fs::remove_dir` (and any CreateFileW open) is refused: CreateFileW
+    /// always adds FILE_READ_ATTRIBUTES, which that DACL does not grant, so
+    /// the folder was left in %TEMP% on every run. NtOpenFile adds nothing;
+    /// FILE_DELETE_ON_CLOSE removes the folder when the handle is closed.
+    fn remove_protected_directory(path: &Path) -> ResultType<()> {
+        use windows::{
+            core::PWSTR,
+            Wdk::{
+                Foundation::{NtClose, OBJECT_ATTRIBUTES},
+                Storage::FileSystem::{
+                    NtOpenFile, FILE_DELETE_ON_CLOSE, FILE_DIRECTORY_FILE,
+                    FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_REPARSE_POINT,
+                },
+            },
+            Win32::{
+                Foundation::{OBJ_CASE_INSENSITIVE, UNICODE_STRING},
+                Storage::FileSystem::{DELETE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE},
+                System::IO::IO_STATUS_BLOCK,
+            },
+        };
+        let absolute = path_for_cmd_environment(path)?;
+        let mut name: Vec<u16> = format!(r"\??\{absolute}").encode_utf16().collect();
+        let bytes = (name.len() * 2) as u16;
+        name.push(0);
+        let unicode = UNICODE_STRING {
+            Length: bytes,
+            MaximumLength: bytes + 2,
+            Buffer: PWSTR(name.as_mut_ptr()),
+        };
+        let attributes = OBJECT_ATTRIBUTES {
+            Length: mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
+            ObjectName: &unicode,
+            Attributes: OBJ_CASE_INSENSITIVE,
+            ..Default::default()
+        };
+        let mut handle = HANDLE::default();
+        let mut io = IO_STATUS_BLOCK::default();
+        let status = unsafe {
+            NtOpenFile(
+                &mut handle,
+                DELETE.0,
+                &attributes,
+                &mut io,
+                (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0,
+                (FILE_DIRECTORY_FILE
+                    | FILE_OPEN_FOR_BACKUP_INTENT
+                    | FILE_OPEN_REPARSE_POINT
+                    | FILE_DELETE_ON_CLOSE)
+                    .0,
+            )
+        };
+        if status.is_err() {
+            bail!(
+                "NtOpenFile for delete failed with NTSTATUS {:#010x}: {}",
+                status.0 as u32,
+                path.display()
+            );
+        }
+        unsafe {
+            let _ = NtClose(handle);
+        }
+        Ok(())
+    }
+
+    /// Removes the test directory if the test panics before its own removal.
+    struct RemoveOnDrop(Option<PathBuf>);
+
+    impl Drop for RemoveOnDrop {
+        fn drop(&mut self) {
+            if let Some(path) = self.0.take() {
+                let _ = remove_protected_directory(&path);
+            }
+        }
     }
 
     fn creator_directory_access(path: &Path) -> ResultType<(bool, u32)> {

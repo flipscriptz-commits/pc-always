@@ -22,7 +22,9 @@ import '../../common/shared_state.dart';
 import '../../utils/image.dart';
 import '../widgets/remote_toolbar.dart';
 import '../widgets/pc_fullscreen_bar.dart';
-import '../widgets/pc_add_pc.dart' show PcNameCover;
+import '../widgets/pc_add_pc.dart' show PcNameCover, pcAddSessionEnd;
+import '../widgets/pc_fav_ask.dart'
+    show PcFavAskCard, pcFavAskSessionStart, pcFavAskSessionEnd;
 import '../widgets/kb_layout_type_chooser.dart';
 import '../widgets/tabbar_widget.dart';
 import 'macos_full_screen_focus_recovery.dart';
@@ -153,6 +155,9 @@ class _RemotePageState extends State<RemotePage>
   void initState() {
     super.initState();
     _ffi = FFI(widget.sessionId);
+    // PC Always (build 46): "Save as One-Click Favorite?" decided fresh for
+    // every session (the window may be a reused one).
+    pcFavAskSessionStart(widget.id);
     if (isMacOS) {
       // SchedulerBinding.instance.lifecycleState is null in the first connection in a new window.
       _macOSLifecycleState = SchedulerBinding.instance.lifecycleState;
@@ -659,6 +664,12 @@ class _RemotePageState extends State<RemotePage>
   @override
   Future<void> dispose() async {
     final closeSession = closeSessionOnDispose.remove(widget.id) ?? true;
+    // PC Always (build 46): the session really ends here (not when its
+    // content is rebuilt): an open name step or Favorite card is settled.
+    if (closeSession) {
+      pcAddSessionEnd(widget.id);
+      pcFavAskSessionEnd(widget.id);
+    }
 
     // https://github.com/flutter/flutter/issues/64935
     if (isMacOS) {
@@ -808,6 +819,14 @@ class _RemotePageState extends State<RemotePage>
           // Save or Skip.
           PcNameCover(
               peerId: widget.id,
+              sessionId: sessionId,
+              onClosed: () => _rawKeyFocusNode.requestFocus()),
+          // PC Always (build 45): "Save as One-Click Favorite?" in the
+          // bottom-right corner after a login to a PC that is not a
+          // Favorite; the remote screen stays usable.
+          PcFavAskCard(
+              peerId: widget.id,
+              sessionId: sessionId,
               onClosed: () => _rawKeyFocusNode.requestFocus()),
         ],
       );

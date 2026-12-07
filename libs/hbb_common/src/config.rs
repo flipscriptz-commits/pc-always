@@ -867,8 +867,38 @@ pub fn load_path<T: serde::Serialize + serde::de::DeserializeOwned + Default + s
     cfg
 }
 
+// PC Always: tests only. While set on a thread, settings changed on that
+// thread stay in memory and are never written to the settings files (the
+// real ones: the config folder ignores APPDATA). See `NoStoreGuard`.
+#[cfg(test)]
+thread_local! {
+    static NO_STORE: std::cell::Cell<bool> = std::cell::Cell::new(false);
+}
+
+/// Tests only: no settings file is written on this thread while it lives.
+#[cfg(test)]
+pub(crate) struct NoStoreGuard(bool);
+
+#[cfg(test)]
+impl NoStoreGuard {
+    pub(crate) fn new() -> Self {
+        Self(NO_STORE.with(|f| f.replace(true)))
+    }
+}
+
+#[cfg(test)]
+impl Drop for NoStoreGuard {
+    fn drop(&mut self) {
+        NO_STORE.with(|f| f.set(self.0));
+    }
+}
+
 #[inline]
 pub fn store_path<T: serde::Serialize>(path: PathBuf, cfg: T) -> crate::ResultType<()> {
+    #[cfg(test)]
+    if NO_STORE.with(|f| f.get()) {
+        return Ok(());
+    }
     if pca_is_encrypted_path(&path) {
         return pca_store_encrypted(&path, cfg);
     }

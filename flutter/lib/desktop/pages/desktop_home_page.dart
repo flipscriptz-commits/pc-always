@@ -24,6 +24,7 @@ import 'package:flutter_hbb/desktop/widgets/pc_pin_setup.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_recovery.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart';
 import 'package:flutter_hbb/utils/pc_session_security.dart';
+import 'package:flutter_hbb/utils/pc_auto_resolution.dart' show pcLog;
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -119,6 +120,29 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   final RxBool _needPin = false.obs;
   bool _pinLater = false;
   int _pinCheckTick = 0;
+
+  /// Install state the help card was last built with (Windows). Re-read
+  /// every 2 s: after an upgrade the "older version" card goes away without
+  /// restarting the app.
+  bool? _pcInstalled;
+  bool? _pcOlderInstall;
+  int _pcInstallTick = 0;
+
+  void _pcRecheckInstall() {
+    final installed = bind.mainIsInstalled();
+    final older = installed && bind.mainIsInstalledLowerVersion();
+    if (_pcInstalled == null) {
+      _pcInstalled = installed;
+      _pcOlderInstall = older;
+      return;
+    }
+    if (installed == _pcInstalled && older == _pcOlderInstall) return;
+    pcLog('install state changed: installed $_pcInstalled -> $installed, '
+        'older install $_pcOlderInstall -> $older; help card refreshed');
+    _pcInstalled = installed;
+    _pcOlderInstall = older;
+    if (mounted) setState(() {});
+  }
 
   Future<void> _checkPcPin() async {
     if (_pinLater) return;
@@ -1218,6 +1242,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       if (_pinCheckTick++ % 3 == 0) {
         _checkPcPin();
       }
+      if (isWindows && _pcInstallTick++ % 2 == 0) _pcRecheckInstall();
       await gFFI.serverModel.fetchID();
       final error = await bind.mainGetError();
       if (systemError != error) {

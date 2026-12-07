@@ -22,10 +22,8 @@ void main() {
     }
   });
 
-  test('only Purple, Electric Blue, Black & Yellow and Blue are left', () {
-    expect(PcSkin.all.map((s) => s.id).toList(),
-        ['purple', 'electric-blue', 'yellow', 'blue']);
-    expect(PcSkin.byId('electric-blue').id, 'electric-blue');
+  test('only Purple, Black & Yellow and Blue are left (build 45)', () {
+    expect(PcSkin.all.map((s) => s.id).toList(), ['purple', 'yellow', 'blue']);
   });
 
   test('stick footer', () {

@@ -13,6 +13,7 @@ import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_fav_ask.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/utils/pc_auto_resolution.dart' show pcLog;
@@ -144,7 +145,11 @@ String? pcHeldId() {
 /// "Remember" unticked there is no tile, so no name step.
 void pcAfterLogin(String id, String hostname, OverlayDialogManager dm) {
   final p = _pending(id, log: true);
-  if (p == null) return;
+  if (p == null) {
+    // Build 45: not an add: maybe "Save as One-Click Favorite?".
+    pcFavAskAfterLogin(id);
+    return;
+  }
   if (p['remember'] == false) {
     pcLog('add-pc: login to $id ok, Remember unticked: no name step');
     _pcUncover(id);
@@ -159,17 +164,32 @@ void pcAfterLogin(String id, String hostname, OverlayDialogManager dm) {
 
 /// Save ([name]) or Skip (null): the alias is set, the tile is let into
 /// Favorites, and the home window's list is refreshed.
-Future<void> _pcNameDone(String id, String? name) async {
+Future<void> _pcNameDone(String id, String? name,
+    {SessionID? sessionId}) async {
   pcLog('add-pc: name step for $id: ${name == null ? 'skipped' : 'saved'}');
   pcNameAsk.value = {...pcNameAsk.value}..remove(id);
   _pcUncover(id);
   if (name != null && name.trim().isNotEmpty) {
-    await bind.mainSetPeerAlias(id: id, alias: name.trim());
+    await pcSavePcName(id, name.trim(), sessionId: sessionId);
   }
   await _clearPending();
   // Back in Favorites if it was removed earlier.
   pcRestoreFavorite(id);
   await bind.mainLoadRecentPeers();
+}
+
+/// The session to [id] really ends (its tab or window closes): Skip if the
+/// name step was open; otherwise an add still waiting for the PC PIN is
+/// dropped and nothing is saved.
+void pcAddSessionEnd(String id) {
+  _pcUncover(id);
+  if (pcNameAsk.value.containsKey(id)) {
+    pcLog('add-pc: session to $id closed with the name step open');
+    _pcNameDone(id, null);
+  } else if (_pending(id) != null) {
+    pcLog('add-pc: session to $id closed before the PC PIN was accepted');
+    _clearPending();
+  }
 }
 
 /// Build 40: over the session window's body. For a PC being added with
@@ -181,9 +201,13 @@ Future<void> _pcNameDone(String id, String? name) async {
 /// (cancel, timeout, close): Skip if the name step was open; otherwise the
 /// add is dropped and nothing is saved.
 class PcNameCover extends StatefulWidget {
-  const PcNameCover({Key? key, required this.peerId, this.onClosed})
+  const PcNameCover(
+      {Key? key, required this.peerId, this.sessionId, this.onClosed})
       : super(key: key);
   final String peerId;
+
+  /// The session to [peerId]: Save also gives it the name (build 47).
+  final SessionID? sessionId;
 
   /// After Save or Skip (e.g. to give the keyboard back to the session).
   final VoidCallback? onClosed;
@@ -205,19 +229,18 @@ class _PcNameCoverState extends State<PcNameCover> {
 
   @override
   void dispose() {
-    final id = widget.peerId;
-    _pcUncover(id);
-    if (pcNameAsk.value.containsKey(id)) {
-      _pcNameDone(id, null);
-    } else if (_pending(id) != null) {
-      pcLog('add-pc: session to $id closed before the PC PIN was accepted');
-      _clearPending();
+    // Build 46: the session's content is rebuilt when the first picture
+    // arrives; that removes this widget without the session ending. Never an
+    // answer: the cover and the name step stay and show again at once. The
+    // session really ending is [pcAddSessionEnd].
+    if (pcNameAsk.value.containsKey(widget.peerId)) {
+      pcLog('add-pc: name step removed without answer for ${widget.peerId}');
     }
     super.dispose();
   }
 
   Future<void> _done(String? n) async {
-    await _pcNameDone(widget.peerId, n);
+    await _pcNameDone(widget.peerId, n, sessionId: widget.sessionId);
     widget.onClosed?.call();
   }
 

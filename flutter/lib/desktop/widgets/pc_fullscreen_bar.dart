@@ -1,11 +1,9 @@
-// PC Always: a way out of full screen that is always there. While a remote
-// session is full screen (by the app's own flag or the window's real state),
-// a small "Exit full screen" button is always shown in the top-left corner
-// (clear of the session toolbar at the top centre); one
-// click leaves full screen. Hovering it also offers "Disconnect". In every
-// session window, full screen detected or not, pointing at the top edge
-// drops the same bar down. It does not
-// rely on the session toolbar (which can be hidden) or on hovering.
+// PC Always: knows whether a remote session is full screen (by the app's own
+// flag, the window's real state, or a window covering its monitor), logs it
+// and tells Rust. While it is, the session toolbar (top centre) shows an
+// "Exit full screen" button with the other tools ([pcSessionFullscreen]);
+// build 45 moved it there from a bar in the top-left corner, which is gone
+// (Disconnect is the toolbar's Close).
 // Ctrl+Alt+Shift+Enter also leaves full screen: it is caught on this PC even
 // while the keyboard is captured, and even with shortcuts off or in
 // pass-through (src/keyboard/shortcuts.rs). The button never takes keyboard
@@ -18,7 +16,6 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/shortcut_constants.dart';
-import 'package:flutter_hbb/desktop/widgets/pc_skin.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -198,36 +195,9 @@ Future<void> pcToggleFullscreen() async {
   }
 }
 
-/// A button on the full-screen bar.
-Widget pcFullscreenButton(IconData icon, String label, VoidCallback onTap,
-    {Color? color}) {
-  return TextButton.icon(
-    onPressed: onTap,
-    icon: Icon(icon, size: 16, color: color ?? Colors.white),
-    label: Text(label,
-        style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: color ?? Colors.white)),
-    style: TextButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      minimumSize: const Size(0, 30),
-    ),
-  );
-}
-
-/// A rounded capsule around [child], in the skin's title-bar colour with a
-/// faint accent edge (it was a fixed blue-grey that matched no skin).
-Widget pcFullscreenPill(Widget child) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: PcSkin.current.bar.withOpacity(.94),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: PcSkin.current.accent.withOpacity(.30)),
-        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 10)],
-      ),
-      child: child,
-    );
+/// Build 45: whether this session window is full screen in any of those
+/// ways; the session toolbar shows "Exit full screen" while it is.
+final pcSessionFullscreen = false.obs;
 
 class PcFullscreenBar extends StatefulWidget {
   const PcFullscreenBar({Key? key, required this.peerId, required this.ffi})
@@ -248,14 +218,12 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
   static int _nextId = 0;
   final int _id = _nextId++;
 
-  bool _hover = false;
   bool _native = false;
   bool _covers = false;
 
   /// Last full-screen state told to the log, Rust and the resolution match.
   bool? _told;
   Timer? _poll;
-  Timer? _hideTimer;
   Timer? _matchTimer;
   Worker? _worker;
 
@@ -290,7 +258,6 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
   void dispose() {
     _worker?.dispose();
     _poll?.cancel();
-    _hideTimer?.cancel();
     _matchTimer?.cancel();
     // Only the copy that made the latest report undoes it: when the session
     // window really closes. A replaced copy leaves the new copy's report.
@@ -325,8 +292,9 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
     if (_told == fs) return;
     final first = _told == null;
     _told = fs;
+    pcSessionFullscreen.value = fs;
     pcLog('full screen = $fs (app flag ${stateGlobal.fullscreen.isTrue}, '
-        'window $_native, covers monitor $_covers), exit button '
+        'window $_native, covers monitor $_covers), toolbar exit button '
         '${fs ? 'shown' : 'hidden'}');
     _tellRust(fs);
     if (first) return;
@@ -338,103 +306,7 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
     });
   }
 
-  void _setHover(bool v) {
-    _hideTimer?.cancel();
-    if (v) {
-      if (!_hover) setState(() => _hover = true);
-    } else {
-      _hideTimer = Timer(const Duration(milliseconds: 600), () {
-        if (mounted) setState(() => _hover = false);
-      });
-    }
-  }
-
-  Widget _button(IconData icon, String label, VoidCallback onTap,
-          {Color? color}) =>
-      pcFullscreenButton(icon, label, onTap, color: color);
-
-  Widget _pill(Widget child) => pcFullscreenPill(child);
-
+  // Nothing on screen: the button is on the session toolbar (build 45).
   @override
-  Widget build(BuildContext context) {
-    return Obx(() {
-      // Read the flag here so Obx rebuilds when it changes.
-      final flag = stateGlobal.fullscreen.isTrue;
-      final fs = flag || _native || _covers;
-      if (!fs && !_hover) {
-        // Every session window, full screen detected or not: a thin strip
-        // along the top edge. Pointing at it drops the bar down (Exit full
-        // screen, Disconnect). Clicks still go through to the remote PC.
-        return Align(
-          alignment: Alignment.topCenter,
-          child: MouseRegion(
-            opaque: false,
-            onEnter: (_) => _setHover(true),
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              child: const SizedBox(height: 4, width: double.infinity),
-            ),
-          ),
-        );
-      }
-      final extras = _pill(Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _button(Icons.link_off_rounded, 'Disconnect', () {
-            pcLog('disconnect (full screen button)');
-            closeConnection(id: widget.peerId);
-          }, color: const Color(0xFFFF8A80)),
-          Padding(
-            padding: const EdgeInsets.only(left: 4, right: 8),
-            child: Text(kPcFullscreenKeys,
-                style: const TextStyle(fontSize: 11, color: Colors.white54)),
-          ),
-        ],
-      ));
-      // Top-left corner: clear of the session toolbar (top centre) and of
-      // the remote PC's own window buttons (top right).
-      return Align(
-        alignment: Alignment.topLeft,
-        // Never takes keyboard focus: every key (Esc included) keeps going
-        // to the remote PC.
-        child: ExcludeFocus(
-          // From the very top edge down: leaving it hides the bar again
-          // when the window was not detected as full screen.
-          child: MouseRegion(
-            onEnter: (_) => _setHover(true),
-            onExit: (_) => _setHover(false),
-            child: Padding(
-              padding: const EdgeInsets.only(top: 4, left: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Hovering the exit button or Disconnect keeps Disconnect up.
-                  MouseRegion(
-                    onEnter: (_) => _setHover(true),
-                    onExit: (_) => _setHover(false),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _pill(Tooltip(
-                          message: kPcFullscreenKeys,
-                          child: _button(
-                              Icons.fullscreen_exit_rounded, 'Exit full screen',
-                              () {
-                            _hover = false;
-                            pcExitFullscreen('button');
-                          }),
-                        )),
-                        // Disconnect to the right of the exit button.
-                        if (_hover) ...[const SizedBox(width: 4), extras],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    });
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }

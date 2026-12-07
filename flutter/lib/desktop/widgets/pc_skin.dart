@@ -50,14 +50,6 @@ class PcSkin {
 
   static const _ink = Color(0xFF0B0B0C);
 
-  /// Deep navy, a blue gradient Connect (the default until build 38).
-  static const electricBlue = PcSkin(
-      id: 'electric-blue',
-      name: 'Electric Blue',
-      bg: Color(0xFF07152E),
-      accent: Color(0xFF55ACEE),
-      accent2: Color(0xFF4267B2),
-      onAccent: Colors.white);
   static const yellow = PcSkin(
       id: 'yellow',
       name: 'Black & Yellow',
@@ -80,15 +72,22 @@ class PcSkin {
       onAccent: Colors.white);
 
   /// Build 39: Midnight Blue & Lime, Violet & Mint, Teal & Amber, Turquoise
-  /// & Coral and Gold removed.
-  static const all = [purple, electricBlue, yellow, blue];
+  /// & Coral and Gold removed. Build 45: Electric Blue removed.
+  static const all = [purple, yellow, blue];
+
+  /// Removed skins that open as another one rather than [fallback]:
+  /// Electric Blue (build 45) opens as Blue.
+  static const _renamed = {'electric-blue': 'blue'};
 
   /// The default, and what a saved skin that no longer exists becomes.
   static const fallback = purple;
 
-  /// The skin saved as [id]; [fallback] when none or removed.
-  static PcSkin byId(String id) =>
-      all.firstWhere((s) => s.id == id, orElse: () => fallback);
+  /// The skin saved as [id]; a renamed one's replacement (Electric Blue:
+  /// Blue); [fallback] when none or removed.
+  static PcSkin byId(String id) {
+    final want = _renamed[id] ?? id;
+    return all.firstWhere((s) => s.id == want, orElse: () => fallback);
+  }
 
   static PcSkin _current = fallback;
   static PcSkin get current => _current;

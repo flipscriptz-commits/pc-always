@@ -13,6 +13,8 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
     show kPcMinGap, pcSetSubWindowMinSize;
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_fullscreen_bar.dart'
+    show pcSessionFullscreen, pcExitFullscreen, kPcFullscreenKeys;
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:debounce_throttle/debounce_throttle.dart';
@@ -868,6 +870,8 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       toolbarItems.add(_VoiceCallMenu(id: widget.id, ffi: widget.ffi));
     }
     if (!isWeb) toolbarItems.add(_RecordMenu());
+    // PC Always (build 45): Exit full screen, only while full screen.
+    toolbarItems.add(const _PcExitFullscreenMenu());
     toolbarItems.add(_CloseMenu(id: widget.id, ffi: widget.ffi));
     final toolbarBorderRadius = BorderRadius.all(Radius.circular(4.0));
     // innerAxis: how the toolbar icons themselves flow.
@@ -3014,6 +3018,30 @@ class _RecordMenu extends StatelessWidget {
           ? _ToolbarTheme.hoverRedColor
           : _ToolbarTheme.hoverBlueColor,
     );
+  }
+}
+
+/// PC Always (build 45): leaves full screen however it was entered (the
+/// app's flag, the window's state, or a window covering its monitor). Shown
+/// only while the session is full screen; was a separate bar in the
+/// top-left corner.
+class _PcExitFullscreenMenu extends StatelessWidget {
+  const _PcExitFullscreenMenu({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() => pcSessionFullscreen.isFalse
+        ? const Offstage()
+        : _IconMenuButton(
+            // The toolbar's SVG icons fill about 22 of their 32 px.
+            icon: const Center(
+                child: Icon(Icons.fullscreen_exit_rounded,
+                    color: Colors.white, size: 22)),
+            tooltip: 'Exit full screen ($kPcFullscreenKeys)',
+            onPressed: () => pcExitFullscreen('toolbar button'),
+            color: _ToolbarTheme.blueColor,
+            hoverColor: _ToolbarTheme.hoverBlueColor,
+          ));
   }
 }
 

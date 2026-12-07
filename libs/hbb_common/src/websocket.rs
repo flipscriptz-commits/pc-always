@@ -623,9 +623,50 @@ mod tests {
         server.await.unwrap();
     }
 
+    // PC Always: the switch test_check_ws relies on. Here, not under config::,
+    // so it runs with the config tests skipped; it only writes a temp file.
+    #[test]
+    fn no_store_guard_blocks_settings_writes_on_its_thread() {
+        let path = std::env::temp_dir().join(format!(
+            "pca-no-store-{}-{}.toml",
+            std::process::id(),
+            crate::get_time()
+        ));
+        let cfg: std::collections::HashMap<String, String> =
+            [("relay-server".to_owned(), "x".to_owned())].into();
+        {
+            let _g = crate::config::NoStoreGuard::new();
+            crate::config::store_path(path.clone(), &cfg).unwrap();
+            assert!(!path.exists(), "written while the guard was on");
+            // Another thread is not affected.
+            let p = path.clone();
+            let c = cfg.clone();
+            std::thread::spawn(move || crate::config::store_path(p, &c).unwrap())
+                .join()
+                .unwrap();
+            assert!(path.exists(), "the guard must not reach other threads");
+            std::fs::remove_file(&path).unwrap();
+        }
+        crate::config::store_path(path.clone(), &cfg).unwrap();
+        assert!(path.exists(), "the guard must end when dropped");
+        std::fs::remove_file(&path).unwrap();
+    }
+
     #[test]
     fn test_check_ws() {
+        // PC Always: the settings changed below stay in memory; nothing is
+        // written to the real settings file, pass or fail.
+        let _no_store = crate::config::NoStoreGuard::new();
         let options = Config::get_options();
+        // Puts the options back in memory even when an assert fails (dropped
+        // before `_no_store`, so that is not written either).
+        struct Restore(std::collections::HashMap<String, String>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                Config::set_options(std::mem::take(&mut self.0));
+            }
+        }
+        let _restore = Restore(options);
         // enable websocket
         Config::set_option(keys::OPTION_ALLOW_WEBSOCKET.to_string(), "Y".to_string());
 
@@ -795,7 +836,6 @@ mod tests {
             format!("wss://{}/ws/id", fallback_host)
         };
         assert_eq!(check_ws(&fallback), expected);
-        Config::set_options(options);
     }
     // A server-to-client frame is unmasked, so it can be put on the wire by hand: the header alone,
     // which is all it takes to ask tungstenite for the allocation, or with its payload. `head` is

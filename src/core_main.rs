@@ -138,6 +138,13 @@ pub fn core_main() -> Option<CoreMainAction> {
             hbb_common::allow_err!(crate::platform::check_autostart_config());
             hbb_common::allow_err!(crate::run_me(vec!["--tray"]));
         }
+        // PC Always: right after an install or upgrade the service is often
+        // still starting when the home window opens, so the check above does
+        // nothing and the tray never starts. Look again for a minute.
+        #[cfg(target_os = "windows")]
+        if !should_check_start_tray && crate::platform::is_cur_exe_the_installed() {
+            std::thread::spawn(pc_tray_watch_after_start);
+        }
     }
     #[cfg(not(debug_assertions))]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -814,6 +821,29 @@ pub fn core_main() -> Option<CoreMainAction> {
     return Some(CoreMainAction::StartUi(flutter_args));
     #[cfg(not(feature = "flutter"))]
     return Some(CoreMainAction::StartUi(args));
+}
+
+/// PC Always: the installed home window started while the service was not
+/// (yet) running, e.g. just after an upgrade. Every 2 s for a minute: once
+/// the service runs, start the tray if there is none. Logged either way.
+#[cfg(target_os = "windows")]
+fn pc_tray_watch_after_start() {
+    const STEP: std::time::Duration = std::time::Duration::from_secs(2);
+    const TRIES: u64 = 30;
+    for i in 1..=TRIES {
+        std::thread::sleep(STEP);
+        if !crate::platform::is_self_service_running() {
+            continue;
+        }
+        if crate::check_process("--tray", true) {
+            log::info!("PC Always: tray already running {} s after start", i * 2);
+        } else {
+            log::info!("PC Always: no tray {} s after start; starting it", i * 2);
+            hbb_common::allow_err!(crate::run_me(vec!["--tray"]));
+        }
+        return;
+    }
+    log::info!("PC Always: service not running 60 s after start; tray not started");
 }
 
 fn import_config(path: &str) {

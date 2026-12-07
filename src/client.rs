@@ -3331,17 +3331,23 @@ impl LoginConfigHandler {
             }
             .into();
         } else {
-            let is_set = self
+            // PC Always (build 47): toggles the option in the settings as
+            // stored now (`config`, just loaded), not in this session's own
+            // copy, which was taken earlier: storing that copy wrote back
+            // stale settings over changes made outside the session, e.g. a
+            // PC's name saved by "Save as One-Click Favorite?" was erased by
+            // collapsing the toolbar.
+            let is_set = config
                 .options
                 .get(&name)
                 .map(|o| !o.is_empty())
                 .unwrap_or(false);
             if is_set {
-                self.config.options.remove(&name);
+                config.options.remove(&name);
             } else {
-                self.config.options.insert(name, "Y".to_owned());
+                config.options.insert(name, "Y".to_owned());
             }
-            self.config.store(&self.id);
+            self.save_config(config);
             return None;
         }
 
@@ -6125,5 +6131,61 @@ mod kx_tests {
         let (seen, decrypted) = handshake(KX_VERSION_LATEST, Some(0)).await;
         assert_eq!(seen.picked, 1);
         assert!(!seen.decrypted && !decrypted);
+    }
+}
+
+// PC Always (build 47): a PC's name saved from outside the session (the
+// "Save as One-Click Favorite?" card) was erased when the session toggled a
+// toolbar option, because that wrote the session's older copy of the settings.
+#[cfg(test)]
+mod pca_alias_tests {
+    use super::*;
+
+    /// Removes the throwaway PC's settings file, also when an assert fails.
+    struct RemovePeer(String);
+    impl Drop for RemovePeer {
+        fn drop(&mut self) {
+            PeerConfig::remove(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_toolbar_toggle_keeps_a_name_saved_outside_the_session() {
+        let id = format!("pca-alias-test-{}", uuid::Uuid::new_v4().simple());
+        let _cleanup = RemovePeer(id.clone());
+        PeerConfig::default().store(&id);
+        let mut lc = LoginConfigHandler::default();
+        lc.initialize(
+            id.clone(),
+            ConnType::DEFAULT_CONN,
+            None,
+            false,
+            None,
+            None,
+            None,
+            "",
+        );
+        // Saved while the session is open, as the card's Save does.
+        crate::ui_interface::set_peer_option(id.clone(), "alias".into(), "Main PC test".into());
+        // The session collapses its toolbar (an option toggled by name).
+        assert!(lc.toggle_option("collapse_toolbar".into()).is_none());
+        let stored = PeerConfig::load(&id);
+        assert_eq!(
+            stored.options.get("alias").map(|s| s.as_str()),
+            Some("Main PC test"),
+            "the toggle must not erase the name"
+        );
+        assert_eq!(
+            stored.options.get("collapse_toolbar").map(|s| s.as_str()),
+            Some("Y")
+        );
+        // Toggled back: off again, the name still kept.
+        lc.toggle_option("collapse_toolbar".into());
+        let stored = PeerConfig::load(&id);
+        assert!(stored.options.get("collapse_toolbar").is_none());
+        assert_eq!(
+            stored.options.get("alias").map(|s| s.as_str()),
+            Some("Main PC test")
+        );
     }
 }
