@@ -1,7 +1,12 @@
 // PC Always: the home screen's "★ Favorites" column (pc_tiles.dart).
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_add_pc.dart'
+    show kPcCreateConnection;
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
-    show kPcFavoritesWidth;
+    show kPcFavoritesWidth, kPcUiFont;
 import 'package:flutter_hbb/desktop/widgets/pc_tiles.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,5 +50,49 @@ void main() {
     expect(pcLastUsedText(DateTime(2026, 11, 25), now, short: true), '1 week ago');
     // The home column is always full width: never the short form there.
     expect(kPcFavoritesWidth < kPcFavoritesShortBelow, isFalse);
+  });
+
+  testWidgets('"Create One-Click Connection" is bigger and never cut off',
+      (tester) async {
+    final l = FontLoader(kPcUiFont);
+    l.addFont(Future.value(ByteData.sublistView(
+        File('assets/fonts/Inter-SemiBold.ttf').readAsBytesSync())));
+    await l.load();
+    expect(kPcCreateConnectionSize, 14.5); // was 12.5
+    // Text room in the tile: column width - border 2 - padding 18 - icon 16
+    // - gap 7. Home column (240), gear menu at its widest (260 - 28), and
+    // narrower.
+    for (final column in [kPcFavoritesWidth, 232.0, 200.0]) {
+      final room = column - 2 - 18 - 16 - 7;
+      await tester.pumpWidget(MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+              width: room,
+              height: 40,
+              child: const PcCreateConnectionLabel(color: Colors.amber)),
+        ),
+      ));
+      final text = find.text(kPcCreateConnection);
+      final style = tester.widget<Text>(text).style!;
+      expect(style.fontSize, kPcCreateConnectionSize);
+      expect(tester.widget<Text>(text).maxLines, 1);
+      // Whole label inside the tile: not wrapped, not cut, no "...".
+      final r = tester.getRect(text);
+      expect(r.left, greaterThanOrEqualTo(0));
+      expect(r.right, lessThanOrEqualTo(room + .5));
+      expect(r.height, lessThan(40));
+      expect(tester.takeException(), isNull);
+      // Still bigger than the old 12.5 in the home column and the menu.
+      if (column >= 232) {
+        final p = TextPainter(
+            text: TextSpan(
+                text: kPcCreateConnection,
+                style: style.copyWith(fontSize: 12.5)),
+            textDirection: TextDirection.ltr)
+          ..layout();
+        expect(r.width, greaterThan(p.width + 8));
+      }
+    }
   });
 }

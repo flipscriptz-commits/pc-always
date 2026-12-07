@@ -91,7 +91,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   /// PC Always help page, opened from the gear menu.
   final RxBool _showHelp = false.obs;
 
-  /// Gear menu panel (slides in from the right).
+  /// Gear menu panel (slides in from the left).
   final RxBool _showMenu = false.obs;
 
   /// How many are connected to this PC (asked of the connection window while
@@ -471,22 +471,21 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   }
 
   Widget buildPcHeader(BuildContext context, double scale) {
-    // The logo now sits in the bottom-right corner; only the gear stays on top,
-    // just left of the window's minimize and close buttons.
-    // Centred in the title bar. The home layout is scaled up in a large
-    // window but the title bar is not: the row is the title bar's height in
+    // The gear sits on the left of the title bar, just right of the
+    // "PC Always" logo (PcCaptionStrip); centred in the title bar. The home
+    // layout is scaled up in a large window but the title bar is not: the
+    // row is the title bar's height in
     // the scaled layout, and the gear is scaled back to its normal size, so
     // it sits fully inside the title bar at every size (its click area is
     // the drawn gear).
     const gear = 40.0;
     return Container(
       height: kPcCaptionHeight / scale,
-      padding:
-          EdgeInsets.fromLTRB(16, 0, (kPcCaptionButtonsWidth + 4) / scale, 0),
+      padding: EdgeInsets.fromLTRB(pcGearLeft() / scale, 0,
+          (kPcCaptionButtonsWidth + 4) / scale, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          const Spacer(),
           if (!bind.isDisableSettings())
             SizedBox(
               width: gear / scale,

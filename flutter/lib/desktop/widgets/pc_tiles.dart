@@ -965,22 +965,39 @@ class _PcAddFavTileState extends State<_PcAddFavTile> {
             child: Row(children: [
               Icon(Icons.add_rounded, size: 16, color: accent),
               const SizedBox(width: 7),
-              Expanded(
-                child: Text(kPcCreateConnection,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontFamily: kPcUiFont,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: accent)),
-              ),
+              Expanded(child: PcCreateConnectionLabel(color: accent)),
             ]),
           ),
         ),
       ),
     );
   }
+}
+
+/// Size of the "Create One-Click Connection" label (was 12.5).
+const double kPcCreateConnectionSize = 14.5;
+
+/// The "Create One-Click Connection" label: one line at
+/// [kPcCreateConnectionSize], scaled down only as far as needed when the tile
+/// is too narrow for it (home column, gear menu), so it is never cut off.
+class PcCreateConnectionLabel extends StatelessWidget {
+  const PcCreateConnectionLabel({Key? key, required this.color})
+      : super(key: key);
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(kPcCreateConnection,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+                fontFamily: kPcUiFont,
+                fontSize: kPcCreateConnectionSize,
+                fontWeight: FontWeight.w600,
+                color: color)),
+      );
 }
 
 /// Build 38: the tiles' subtle glass look: a faint sheen from the top,

@@ -410,6 +410,36 @@ class PcAlwaysLogo extends StatelessWidget {
   /// corner placement can line up the visible edge.
   static double trailingSpace(double scale) => 26 * _tracking * scale;
 
+  /// Laid-out width at [scale] ("PC", gap, "ALWAYS" with its trailing letter
+  /// spacing), worked out the same way as [build].
+  static double width(double scale) {
+    final k = scale;
+    final pc = TextPainter(
+        text: TextSpan(
+            text: 'PC',
+            style: TextStyle(
+                fontFamily: kPcBrandFont,
+                fontSize: 70 * k,
+                fontWeight: FontWeight.w800,
+                fontStyle: FontStyle.italic,
+                letterSpacing: -0.7 * k,
+                height: 1.0)),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    final always = TextPainter(
+        text: TextSpan(
+            text: 'ALWAYS',
+            style: TextStyle(
+                fontFamily: kPcUiFont,
+                fontSize: 26 * k,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 26 * k * _tracking,
+                height: 1.0)),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    return pc.width + 7 * k + always.width;
+  }
+
   @override
   Widget build(BuildContext context) {
     final k = scale;
@@ -2800,6 +2830,18 @@ const double kPcCaptionButtonsWidth = 3 * 34 + 6;
 /// 20% larger, was .46).
 const double kPcCaptionLogoScale = .55;
 
+/// The strip's logo: distance from the window's left edge.
+const double kPcCaptionLogoLeft = 12;
+
+/// Home screen gear (40 px box, 24 px gear drawn in its centre): starts this
+/// far from the window's left edge, so the drawn gear sits about 12 px right
+/// of the visible end of the title bar's "PC Always" logo.
+double pcGearLeft() =>
+    kPcCaptionLogoLeft +
+    PcAlwaysLogo.width(kPcCaptionLogoScale) -
+    PcAlwaysLogo.trailingSpace(kPcCaptionLogoScale) +
+    4;
+
 /// The home screen has no title bar: this strip along the top moves the window
 /// (Windows snap included, as it uses the system move; double-click to
 /// maximize is under the page, see [PcTitleBarDoubleClick]), and small minimize, maximize/restore and close
@@ -2884,7 +2926,7 @@ class _PcCaptionStripState extends State<PcCaptionStrip> with WindowListener {
             // Small logo top-left; it lets presses through, so the
             // window can be dragged by it too.
             const Positioned(
-              left: 12,
+              left: kPcCaptionLogoLeft,
               top: 0,
               bottom: 0,
               child: IgnorePointer(
@@ -3224,19 +3266,19 @@ class _PcSideMenuState extends State<PcSideMenu>
     return Container(
       decoration: BoxDecoration(
         color: PcColors.input,
-        border: Border(left: BorderSide(color: PcColors.edge)),
+        border: Border(right: BorderSide(color: PcColors.edge)),
         boxShadow: [
           BoxShadow(
               color: Colors.black.withOpacity(.6),
               blurRadius: 30,
-              offset: const Offset(-6, 0))
+              offset: const Offset(6, 0))
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            // Starts below the window's minimize and close buttons.
+            // Starts below the title bar's logo and gear.
             padding: const EdgeInsets.fromLTRB(18, 4 + kPcCaptionHeight, 8, 8),
             child: Row(children: [
               Text('Menu',
@@ -3402,7 +3444,8 @@ class _PcSideMenuState extends State<PcSideMenu>
                 Positioned(
                   top: 0,
                   bottom: widget.bottomInset,
-                  right: -widget.width * (1 - t),
+                  // Slides in from the left, under the gear.
+                  left: -widget.width * (1 - t),
                   width: widget.width,
                   child: _panel(),
                 ),

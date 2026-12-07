@@ -16,11 +16,100 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/shortcut_constants.dart';
+import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
+    show kPcUiFont;
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/pc_auto_resolution.dart';
 import 'package:get/get.dart';
+
+/// "Exit full screen" pill fill: the brand yellow, the same on every skin, so
+/// it stands out on any remote screen.
+const kPcExitFullscreenFill = Color(0xFFFFD500);
+
+/// Its icon and text: near-black on the yellow.
+const kPcExitFullscreenInk = Color(0xFF0B0B0C);
+
+/// Label shown beside the icon.
+const kPcExitFullscreenLabel = 'Exit full screen';
+
+/// The session toolbar's "Exit full screen" button: a yellow pill,
+/// toolbar-button height (32), icon plus "Exit full screen", a thin dark
+/// outline and soft shadow so it reads on light and dark remote screens.
+/// [showLabel] false (toolbar docked to a side edge) keeps only the icon, in a
+/// 32 px square. Takes no keyboard focus.
+class PcExitFullscreenPill extends StatefulWidget {
+  const PcExitFullscreenPill(
+      {Key? key,
+      required this.onPressed,
+      required this.tooltip,
+      this.showLabel = true})
+      : super(key: key);
+  final VoidCallback onPressed;
+  final String tooltip;
+  final bool showLabel;
+
+  @override
+  State<PcExitFullscreenPill> createState() => _PcExitFullscreenPillState();
+}
+
+class _PcExitFullscreenPillState extends State<PcExitFullscreenPill> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = _hover
+        ? Color.lerp(kPcExitFullscreenFill, Colors.white, .25)!
+        : kPcExitFullscreenFill;
+    const icon = Icon(Icons.fullscreen_exit_rounded,
+        color: kPcExitFullscreenInk, size: 20);
+    return Tooltip(
+      message: widget.tooltip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          child: Container(
+            height: 32,
+            width: widget.showLabel ? null : 32,
+            padding: widget.showLabel
+                ? const EdgeInsets.fromLTRB(8, 0, 11, 0)
+                : EdgeInsets.zero,
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.black.withOpacity(.55)),
+              boxShadow: [
+                BoxShadow(
+                    color: Colors.black.withOpacity(.45),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1)),
+              ],
+            ),
+            child: widget.showLabel
+                ? Row(mainAxisSize: MainAxisSize.min, children: const [
+                    icon,
+                    SizedBox(width: 5),
+                    Text(kPcExitFullscreenLabel,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                            fontFamily: kPcUiFont,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: kPcExitFullscreenInk)),
+                  ])
+                : const Center(child: icon),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// The keys that leave full screen, as shown on the bar.
 const kPcFullscreenKeys = 'Ctrl+Alt+Shift+Enter or Alt+Shift+F11';

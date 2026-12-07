@@ -14,7 +14,11 @@ import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
     show kPcMinGap, pcSetSubWindowMinSize;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_fullscreen_bar.dart'
-    show pcSessionFullscreen, pcExitFullscreen, kPcFullscreenKeys;
+    show
+        pcSessionFullscreen,
+        pcExitFullscreen,
+        kPcFullscreenKeys,
+        PcExitFullscreenPill;
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:debounce_throttle/debounce_throttle.dart';
@@ -871,7 +875,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     }
     if (!isWeb) toolbarItems.add(_RecordMenu());
     // PC Always (build 45): Exit full screen, only while full screen.
-    toolbarItems.add(const _PcExitFullscreenMenu());
+    toolbarItems.add(_PcExitFullscreenMenu(showLabel: isHorizontal));
     toolbarItems.add(_CloseMenu(id: widget.id, ffi: widget.ffi));
     final toolbarBorderRadius = BorderRadius.all(Radius.circular(4.0));
     // innerAxis: how the toolbar icons themselves flow.
@@ -3024,23 +3028,28 @@ class _RecordMenu extends StatelessWidget {
 /// PC Always (build 45): leaves full screen however it was entered (the
 /// app's flag, the window's state, or a window covering its monitor). Shown
 /// only while the session is full screen; was a separate bar in the
-/// top-left corner.
+/// top-left corner. Now a yellow pill with the text "Exit full screen"
+/// (icon only when the toolbar is docked to a side edge).
 class _PcExitFullscreenMenu extends StatelessWidget {
-  const _PcExitFullscreenMenu({Key? key}) : super(key: key);
+  const _PcExitFullscreenMenu({Key? key, required this.showLabel})
+      : super(key: key);
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
     return Obx(() => pcSessionFullscreen.isFalse
         ? const Offstage()
-        : _IconMenuButton(
-            // The toolbar's SVG icons fill about 22 of their 32 px.
-            icon: const Center(
-                child: Icon(Icons.fullscreen_exit_rounded,
-                    color: Colors.white, size: 22)),
-            tooltip: 'Exit full screen ($kPcFullscreenKeys)',
-            onPressed: () => pcExitFullscreen('toolbar button'),
-            color: _ToolbarTheme.blueColor,
-            hoverColor: _ToolbarTheme.hoverBlueColor,
+        : Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: showLabel
+                    ? _ToolbarTheme.buttonHMargin + 2
+                    : _ToolbarTheme.buttonHMargin,
+                vertical: _ToolbarTheme.buttonVMargin),
+            child: PcExitFullscreenPill(
+              showLabel: showLabel,
+              tooltip: 'Exit full screen ($kPcFullscreenKeys)',
+              onPressed: () => pcExitFullscreen('toolbar button'),
+            ),
           ));
   }
 }
