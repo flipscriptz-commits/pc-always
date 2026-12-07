@@ -783,13 +783,18 @@ mod tests {
         assert_eq!(check_ws("example.com:21117"), "wss://example.com/ws/relay");
         assert_eq!(check_ws("127.0.0.1:21116"), "ws://127.0.0.1:21118");
         // with no rendezvous server set, the public fallback is not one of ours
+        // PC Always: the fallback (RENDEZVOUS_SERVERS) is an IP address, so it
+        // follows the IP rule above (ws, port + 2, no path); a domain fallback,
+        // as upstream has, gets wss and the default port.
         Config::set_option("custom-rendezvous-server".to_string(), "".to_string());
         let fallback = Config::get_rendezvous_server();
-        let (fallback_host, _) = split_host_port(&fallback).unwrap();
-        assert_eq!(
-            check_ws(&fallback),
+        let (fallback_host, fallback_port) = split_host_port(&fallback).unwrap();
+        let expected = if crate::is_ip_str(&fallback) {
+            format!("ws://{}:{}", fallback_host, fallback_port + 2)
+        } else {
             format!("wss://{}/ws/id", fallback_host)
-        );
+        };
+        assert_eq!(check_ws(&fallback), expected);
         Config::set_options(options);
     }
     // A server-to-client frame is unmasked, so it can be put on the wire by hand: the header alone,
