@@ -1,12 +1,17 @@
 // PC Always build 52: the small bar under the session toolbar (full screen,
 // minimize, show/hide toolbar) is bigger; the toolbar itself is not.
+// Build 56: the bar is yellow with near-black ink, and it is the only
+// Exit full screen button (the toolbar's yellow pill is gone).
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
     show kPcUiFont;
+import 'package:flutter_hbb/desktop/widgets/pc_fullscreen_bar.dart'
+    show kPcExitFullscreenFill, kPcExitFullscreenInk, pcSessionFullscreen;
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
+import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> _pump(WidgetTester t,
@@ -130,6 +135,84 @@ void main() {
           const Size(30, 34));
       expect(tester.getSize(find.byKey(const ValueKey('min'))),
           const Size(30, 34));
+    });
+  });
+
+  group('yellow bar, only exit button (build 56)', () {
+    tearDown(() {
+      pcSessionFullscreen.value = false;
+      stateGlobal.fullscreen.value = false;
+    });
+
+    test('colours: brand yellow, near-black ink, readable', () {
+      expect(kPcExitFullscreenFill, const Color(0xFFFFD500));
+      expect(kPcExitFullscreenInk, const Color(0xFF0B0B0C));
+      final l1 = kPcExitFullscreenFill.computeLuminance();
+      final l2 = kPcExitFullscreenInk.computeLuminance();
+      // WCAG contrast ratio; 4.5 is enough for normal text.
+      expect((l1 + .05) / (l2 + .05), greaterThan(12));
+      // Hover darkens the yellow and keeps the ink readable.
+      final hover =
+          Color.alphaBlend(kPcSessionBarHover, kPcExitFullscreenFill);
+      expect(hover.computeLuminance(), lessThan(l1));
+      expect((hover.computeLuminance() + .05) / (l2 + .05), greaterThan(9));
+    });
+
+    testWidgets('icons and words are near-black', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: TextButtonTheme(
+            data: TextButtonThemeData(style: pcSessionBarButtonStyle),
+            child: PcSessionBarButton(
+              onPressed: () {},
+              horizontal: true,
+              label: kPcSessionBarExitLabel,
+              child: const Icon(Icons.fullscreen_exit,
+                  size: kPcSessionBarIconSize),
+            ),
+          ),
+        ),
+      ));
+      final ctx = tester.element(find.text(kPcSessionBarExitLabel));
+      expect(DefaultTextStyle.of(ctx).style.color, kPcExitFullscreenInk);
+      final iconCtx = tester.element(find.byIcon(Icons.fullscreen_exit));
+      expect(IconTheme.of(iconCtx).color, kPcExitFullscreenInk);
+    });
+
+    test('full screen in any way counts', () {
+      expect(pcSessionBarIsFullscreen(), isFalse);
+      // The window's state or a window covering its monitor, without the
+      // app's flag (the case only the old toolbar pill handled).
+      pcSessionFullscreen.value = true;
+      expect(pcSessionBarIsFullscreen(), isTrue);
+      pcSessionFullscreen.value = false;
+      stateGlobal.fullscreen.value = true;
+      expect(pcSessionBarIsFullscreen(), isTrue);
+    });
+
+    test('in full screen the button exits through pcExitFullscreen', () {
+      final exits = <String>[];
+      var enters = 0;
+      Future<void> exit(String why) async => exits.add(why);
+      pcSessionBarFullscreenTap(true, enter: () => enters++, exit: exit);
+      expect(exits, ['session bar']);
+      expect(enters, 0);
+      pcSessionBarFullscreenTap(false, enter: () => enters++, exit: exit);
+      expect(exits, ['session bar']);
+      expect(enters, 1);
+    });
+
+    test('the toolbar has no Exit full screen pill any more', () {
+      final src = File('lib/desktop/widgets/remote_toolbar.dart')
+          .readAsStringSync();
+      expect(src.contains('PcExitFullscreenPill'), isFalse);
+      expect(src.contains('_PcExitFullscreenMenu'), isFalse);
+      expect(
+          File('lib/desktop/widgets/pc_fullscreen_bar.dart')
+              .readAsStringSync()
+              .contains('class PcExitFullscreenPill'),
+          isFalse);
     });
   });
 }

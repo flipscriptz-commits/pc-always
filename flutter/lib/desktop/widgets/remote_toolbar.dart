@@ -18,7 +18,8 @@ import 'package:flutter_hbb/desktop/widgets/pc_fullscreen_bar.dart'
         pcSessionFullscreen,
         pcExitFullscreen,
         kPcFullscreenKeys,
-        PcExitFullscreenPill;
+        kPcExitFullscreenFill,
+        kPcExitFullscreenInk;
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:debounce_throttle/debounce_throttle.dart';
@@ -874,8 +875,8 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       toolbarItems.add(_VoiceCallMenu(id: widget.id, ffi: widget.ffi));
     }
     if (!isWeb) toolbarItems.add(_RecordMenu());
-    // PC Always (build 45): Exit full screen, only while full screen.
-    toolbarItems.add(_PcExitFullscreenMenu(showLabel: isHorizontal));
+    // PC Always build 56: no Exit full screen here any more; the small yellow
+    // bar under the toolbar has it (builds 45-55 had a yellow pill here).
     toolbarItems.add(_CloseMenu(id: widget.id, ffi: widget.ffi));
     final toolbarBorderRadius = BorderRadius.all(Radius.circular(4.0));
     // innerAxis: how the toolbar icons themselves flow.
@@ -3025,35 +3026,6 @@ class _RecordMenu extends StatelessWidget {
   }
 }
 
-/// PC Always (build 45): leaves full screen however it was entered (the
-/// app's flag, the window's state, or a window covering its monitor). Shown
-/// only while the session is full screen; was a separate bar in the
-/// top-left corner. Now a yellow pill with the text "Exit full screen"
-/// (icon only when the toolbar is docked to a side edge).
-class _PcExitFullscreenMenu extends StatelessWidget {
-  const _PcExitFullscreenMenu({Key? key, required this.showLabel})
-      : super(key: key);
-  final bool showLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    return Obx(() => pcSessionFullscreen.isFalse
-        ? const Offstage()
-        : Padding(
-            padding: EdgeInsets.symmetric(
-                horizontal: showLabel
-                    ? _ToolbarTheme.buttonHMargin + 2
-                    : _ToolbarTheme.buttonHMargin,
-                vertical: _ToolbarTheme.buttonVMargin),
-            child: PcExitFullscreenPill(
-              showLabel: showLabel,
-              tooltip: 'Exit full screen ($kPcFullscreenKeys)',
-              onPressed: () => pcExitFullscreen('toolbar button'),
-            ),
-          ));
-  }
-}
-
 class _CloseMenu extends StatelessWidget {
   final String id;
   final FFI ffi;
@@ -3586,7 +3558,8 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
         child: Icon(
           widget.isHorizontal ? Icons.drag_indicator : Icons.drag_handle,
           size: kPcSessionBarDragIconSize,
-          color: MyTheme.color(context).drag_indicator,
+          // PC Always build 56: near-black on the yellow bar.
+          color: kPcExitFullscreenInk,
         ),
         feedback: widget,
         onDragStarted: () {
@@ -3612,7 +3585,8 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
   @override
   Widget build(BuildContext context) {
     final ButtonStyle buttonStyle = pcSessionBarButtonStyle;
-    final isFullscreen = stateGlobal.fullscreen;
+    // PC Always build 56: see [pcSessionBarIsFullscreen].
+    const isFullscreen = pcSessionBarIsFullscreen;
     // PC Always build 52: bigger bar (was 20 px, 20 px icons).
     const double iconSize = kPcSessionBarIconSize;
 
@@ -3635,27 +3609,28 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
         Obx(() => collapse.isTrue
             ? _MinimizedMonitorSwitchButton(id: widget.id, ffi: widget.ffi)
             : const Offstage()),
-        Obx(() => buttonWrapper(
-              () {
-                widget.setFullscreen(!isFullscreen.value);
-              },
-              Tooltip(
-                message: translate(
-                    isFullscreen.isTrue ? 'Exit Fullscreen' : 'Fullscreen'),
-                child: Icon(
-                  isFullscreen.isTrue
-                      ? Icons.fullscreen_exit
-                      : Icons.fullscreen,
-                  size: iconSize,
-                ),
+        Obx(() {
+          final fs = isFullscreen();
+          return buttonWrapper(
+            () => pcSessionBarFullscreenTap(fs,
+                enter: () => widget.setFullscreen(true)),
+            Tooltip(
+              message: fs
+                  ? '${translate('Exit Fullscreen')} ($kPcFullscreenKeys)'
+                  : translate('Fullscreen'),
+              child: Icon(
+                fs ? Icons.fullscreen_exit : Icons.fullscreen,
+                size: iconSize,
               ),
-              // PC Always build 53: says which way it goes (icon only when
-              // the bar is docked to a side).
-              label: pcSessionBarFullscreenLabel(isFullscreen.isTrue),
-            )),
+            ),
+            // PC Always build 53: says which way it goes (icon only when
+            // the bar is docked to a side).
+            label: pcSessionBarFullscreenLabel(fs),
+          );
+        }),
         if (!isMacOS && !isWebDesktop)
           Obx(() => Offstage(
-                offstage: isFullscreen.isFalse,
+                offstage: !isFullscreen(),
                 child: buttonWrapper(
                   widget.setMinimize,
                   Tooltip(
@@ -3701,17 +3676,15 @@ class _DraggableShowHideState extends State<_DraggableShowHide> {
           })
       ],
     );
+    // PC Always build 56: the bar is yellow on every skin, with near-black
+    // icons and words (was the toolbar's dark colour).
     return TextButtonTheme(
       data: TextButtonThemeData(style: buttonStyle),
       child: Container(
         decoration: BoxDecoration(
-          color: Theme.of(context)
-              .menuBarTheme
-              .style
-              ?.backgroundColor
-              ?.resolve(WidgetState.values.toSet()),
+          color: kPcExitFullscreenFill,
           border: Border.all(
-            color: _ToolbarTheme.borderColor(context),
+            color: kPcSessionBarEdge,
             width: 1,
           ),
           borderRadius: widget.borderRadius,
@@ -3741,6 +3714,26 @@ const double kPcSessionBarDragIconSize = 24;
 /// Each button's length along the bar; across it, the bar's thickness.
 const double kPcSessionBarButtonLength = 34;
 
+/// Build 56: whether the bar treats the session as full screen: in any way
+/// (the app's flag, the window's state, or a window covering its monitor),
+/// not only the app's flag, so the bar always offers the way out. The full
+/// screen button's words and the minus follow it.
+bool pcSessionBarIsFullscreen() =>
+    pcSessionFullscreen.isTrue || stateGlobal.fullscreen.isTrue;
+
+/// Build 56: the full screen button. In full screen it leaves it however it
+/// was entered ([pcExitFullscreen], logged as "session bar"); otherwise it
+/// enters it as before ([enter]).
+void pcSessionBarFullscreenTap(bool fullscreen,
+    {required VoidCallback enter,
+    Future<void> Function(String why) exit = pcExitFullscreen}) {
+  if (fullscreen) {
+    exit('session bar');
+  } else {
+    enter();
+  }
+}
+
 /// Build 53: the full screen button's words (bar along the top or bottom).
 const kPcSessionBarExitLabel = 'Exit full screen';
 const kPcSessionBarEnterLabel = 'Full screen';
@@ -3748,11 +3741,20 @@ const kPcSessionBarEnterLabel = 'Full screen';
 String pcSessionBarFullscreenLabel(bool fullscreen) =>
     fullscreen ? kPcSessionBarExitLabel : kPcSessionBarEnterLabel;
 
+/// Build 56: the bar's thin outline (dark, so the yellow reads on a light
+/// remote screen too) and a button's hover (the yellow darkened).
+const kPcSessionBarEdge = Color(0x8C000000);
+const kPcSessionBarHover = Color(0x1F000000);
+
 /// Space at each end of a button with words, and between icon and words.
 const double kPcSessionBarLabelPadding = 8;
 const double kPcSessionBarLabelGap = 5;
 
 final ButtonStyle pcSessionBarButtonStyle = ButtonStyle(
+  // Build 56: near-black icons and words on the yellow bar.
+  foregroundColor: WidgetStateProperty.all(kPcExitFullscreenInk),
+  iconColor: WidgetStateProperty.all(kPcExitFullscreenInk),
+  overlayColor: WidgetStateProperty.all(Colors.transparent),
   minimumSize: WidgetStateProperty.all(const Size(0, 0)),
   padding: WidgetStateProperty.all(EdgeInsets.zero),
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -3789,8 +3791,8 @@ class PcSessionBarButton extends StatelessWidget {
       style: pcSessionBarButtonStyle.copyWith(
         backgroundColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.hovered)) {
-            return (bgColor ?? hoverColor ?? _ToolbarTheme.blueColor)
-                .withOpacity(0.15);
+            // Build 56: darker yellow (was a blue tint).
+            return hoverColor?.withOpacity(0.15) ?? kPcSessionBarHover;
           }
           return bgColor;
         }),
@@ -3938,7 +3940,8 @@ class _MinimizedMonitorSwitchButton extends StatelessWidget {
             padding: WidgetStateProperty.all(EdgeInsets.zero),
             backgroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.hovered)) {
-                return _ToolbarTheme.blueColor.withOpacity(0.15);
+                // PC Always build 56: on the yellow bar.
+                return kPcSessionBarHover;
               }
               return null;
             }),
@@ -3949,14 +3952,14 @@ class _MinimizedMonitorSwitchButton extends StatelessWidget {
               SvgPicture.asset(
                 'assets/display_switcher.svg',
                 colorFilter:
-                    ColorFilter.mode(_ToolbarTheme.blueColor, BlendMode.srcIn),
+                    ColorFilter.mode(kPcExitFullscreenInk, BlendMode.srcIn),
                 width: iconSize,
                 height: iconSize,
               ),
               Text(
                 label,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: kPcExitFullscreenFill,
                   fontSize: 9,
                   height: 1,
                   fontWeight: FontWeight.bold,

@@ -1,12 +1,12 @@
 // PC Always: knows whether a remote session is full screen (by the app's own
 // flag, the window's real state, or a window covering its monitor), logs it
-// and tells Rust. While it is, the session toolbar (top centre) shows an
-// "Exit full screen" button with the other tools ([pcSessionFullscreen]);
-// build 45 moved it there from a bar in the top-left corner, which is gone
-// (Disconnect is the toolbar's Close).
+// and tells Rust. While it is, the small yellow session bar under the toolbar
+// says "Exit full screen" and leaves it through [pcExitFullscreen] (build 56;
+// builds 45-55 had a yellow pill on the toolbar, now gone). Disconnect is the
+// toolbar's Close.
 // Ctrl+Alt+Shift+Enter also leaves full screen: it is caught on this PC even
 // while the keyboard is captured, and even with shortcuts off or in
-// pass-through (src/keyboard/shortcuts.rs). The button never takes keyboard
+// pass-through (src/keyboard/shortcuts.rs). The bar never takes keyboard
 // focus, so every other key, Esc included, still goes to the remote PC.
 
 import 'dart:async';
@@ -16,102 +16,20 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/shortcut_constants.dart';
-import 'package:flutter_hbb/desktop/widgets/pc_always_widgets.dart'
-    show kPcUiFont;
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/pc_auto_resolution.dart';
 import 'package:get/get.dart';
 
-/// "Exit full screen" pill fill: the brand yellow, the same on every skin, so
-/// it stands out on any remote screen.
+/// The small session bar's fill (build 56; was the toolbar pill's): the brand
+/// yellow, the same on every skin, so it stands out on any remote screen.
 const kPcExitFullscreenFill = Color(0xFFFFD500);
 
-/// Its icon and text: near-black on the yellow.
+/// Its icons and words: near-black on the yellow.
 const kPcExitFullscreenInk = Color(0xFF0B0B0C);
 
-/// Label shown beside the icon.
-const kPcExitFullscreenLabel = 'Exit full screen';
-
-/// The session toolbar's "Exit full screen" button: a yellow pill,
-/// toolbar-button height (32), icon plus "Exit full screen", a thin dark
-/// outline and soft shadow so it reads on light and dark remote screens.
-/// [showLabel] false (toolbar docked to a side edge) keeps only the icon, in a
-/// 32 px square. Takes no keyboard focus.
-class PcExitFullscreenPill extends StatefulWidget {
-  const PcExitFullscreenPill(
-      {Key? key,
-      required this.onPressed,
-      required this.tooltip,
-      this.showLabel = true})
-      : super(key: key);
-  final VoidCallback onPressed;
-  final String tooltip;
-  final bool showLabel;
-
-  @override
-  State<PcExitFullscreenPill> createState() => _PcExitFullscreenPillState();
-}
-
-class _PcExitFullscreenPillState extends State<PcExitFullscreenPill> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final fill = _hover
-        ? Color.lerp(kPcExitFullscreenFill, Colors.white, .25)!
-        : kPcExitFullscreenFill;
-    const icon = Icon(Icons.fullscreen_exit_rounded,
-        color: kPcExitFullscreenInk, size: 20);
-    return Tooltip(
-      message: widget.tooltip,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          child: Container(
-            height: 32,
-            width: widget.showLabel ? null : 32,
-            padding: widget.showLabel
-                ? const EdgeInsets.fromLTRB(8, 0, 11, 0)
-                : EdgeInsets.zero,
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.black.withOpacity(.55)),
-              boxShadow: [
-                BoxShadow(
-                    color: Colors.black.withOpacity(.45),
-                    blurRadius: 6,
-                    offset: const Offset(0, 1)),
-              ],
-            ),
-            child: widget.showLabel
-                ? Row(mainAxisSize: MainAxisSize.min, children: const [
-                    icon,
-                    SizedBox(width: 5),
-                    Text(kPcExitFullscreenLabel,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: TextStyle(
-                            fontFamily: kPcUiFont,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: kPcExitFullscreenInk)),
-                  ])
-                : const Center(child: icon),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The keys that leave full screen, as shown on the bar.
+/// The keys that leave full screen, as shown in the bar's tooltip.
 const kPcFullscreenKeys = 'Ctrl+Alt+Shift+Enter or Alt+Shift+F11';
 
 const _kFsMods = ['primary', 'alt', 'shift'];
@@ -285,7 +203,7 @@ Future<void> pcToggleFullscreen() async {
 }
 
 /// Build 45: whether this session window is full screen in any of those
-/// ways; the session toolbar shows "Exit full screen" while it is.
+/// ways; the small session bar says "Exit full screen" while it is.
 final pcSessionFullscreen = false.obs;
 
 class PcFullscreenBar extends StatefulWidget {
@@ -383,8 +301,8 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
     _told = fs;
     pcSessionFullscreen.value = fs;
     pcLog('full screen = $fs (app flag ${stateGlobal.fullscreen.isTrue}, '
-        'window $_native, covers monitor $_covers), toolbar exit button '
-        '${fs ? 'shown' : 'hidden'}');
+        'window $_native, covers monitor $_covers), session bar says '
+        '${fs ? 'Exit full screen' : 'Full screen'}');
     _tellRust(fs);
     if (first) return;
     // Match the remote to this monitor again once the window has settled.
@@ -395,7 +313,7 @@ class _PcFullscreenBarState extends State<PcFullscreenBar> {
     });
   }
 
-  // Nothing on screen: the button is on the session toolbar (build 45).
+  // Nothing on screen: the button is on the small session bar (build 56).
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
